@@ -841,6 +841,13 @@ pub struct JobStatus {
     /// Why it failed, or that it was cancelled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<ApiError>,
+    /// What a finished job found, for the jobs whose end is more than a
+    /// file: the fields of its last event less the job and the project.
+    /// A transcription's `clipId` and `segments`, a reading's `file` and
+    /// `duration`, a reverse's `clipId`, `file`, `sourceStart` and
+    /// `covered`. Absent on a running job, a failed one, and an export.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<serde_json::Value>,
 }
 
 impl JobStatus {
@@ -858,6 +865,7 @@ impl JobStatus {
             width: None,
             height: None,
             error: None,
+            result: None,
         }
     }
 }

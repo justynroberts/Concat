@@ -51,6 +51,24 @@ fn stage_place(stage: &str) -> usize {
     }
 }
 
+/// Whether a stage is one of an export's five. A job of another kind - a
+/// transcription, a reading, a reverse, a download - has one figure for
+/// the whole of it, and its progress is that figure.
+fn export_stage(stage: &str) -> bool {
+    matches!(
+        stage,
+        "cutout"
+            | "stabilize"
+            | "video"
+            | "rendering"
+            | "rendering in software"
+            | "audio"
+            | "mixing audio"
+            | "mux"
+            | "muxing"
+    )
+}
+
 /// What a tool does with its arguments.
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
@@ -79,6 +97,11 @@ pub enum Action {
     Mask,
     /// `preview.frame`, as an image.
     PreviewFrame,
+    /// A method whose reply is a picture, shown as an image.
+    Image {
+        /// The method's name, `area.verb`.
+        method: &'static str,
+    },
 }
 
 /// How a reply is shown to the agent.
@@ -511,6 +534,153 @@ pub fn catalogue() -> Vec<Tool> {
             Raw,
         )
         .destroying(),
+        method(
+            "job_status",
+            "Job status",
+            "How any job stands, at once - an export, a transcription, a reading aloud, a reverse or a model download: `state` (\"running\", \"done\", \"cancelled\" or \"failed\"), `stage`, `fraction` of the stage (0-1), `output` (the file written, when the job writes one), the error when it failed, and once done `result`, what the job found: a transcription's `clipId` and `segments`, a reading's `file` and `duration`, a reverse's `clipId`, `file`, `sourceStart` and `covered`. The last few finished jobs are remembered.",
+            "export.status",
+            Raw,
+        )
+        .reading(),
+        Tool {
+            name: "job_wait",
+            title: "Wait for a job",
+            description: "Waits for any job to end - a transcription, a reading aloud, a reverse, a model download, or an export - up to `timeoutSeconds` (60 by default, 600 at most), reporting progress as it goes, and returns its status as `job_status` does, `result` included. If it is still running when the time is up, call it again.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::ExportWait,
+        },
+        method(
+            "models_list",
+            "List speech models",
+            "Every model on offer for hearing speech (`transcribers`, for captions) and for reading aloud (`speech`), whether each is downloaded, and the `voices` a speech model reads with (each with the `family` of models it belongs to). A model must be downloaded before `captions_transcribe` or `speech_speak` can use it.",
+            "models.list",
+            Raw,
+        )
+        .reading(),
+        method(
+            "models_download",
+            "Download a model",
+            "Downloads one model from `models_list` to this machine, as a job: `kind` is \"transcriber\" (captions) or \"speech\", `id` the model's. Returns at once with a `job`; follow it with `job_wait`. Models are hundreds of megabytes to a few gigabytes, and this is the one tool that uses the network. One download of each kind runs at a time.",
+            "models.download",
+            Raw,
+        ),
+        method(
+            "models_delete",
+            "Delete a model",
+            "Removes a downloaded model from this machine (`kind` \"transcriber\" or \"speech\", and its `id`), unless it is in use. It can be downloaded again.",
+            "models.delete",
+            Raw,
+        )
+        .destroying(),
+        method(
+            "captions_transcribe",
+            "Hear what a clip says",
+            "Transcribes the speech in one video or sound clip (`clipId`) with a downloaded speech model (`model`, an id from `models_list`), as a job: returns at once with a `job`; `job_wait` then gives `result.segments`, each {start, end, text} in seconds into the clip's own sound. `language` is a code (\"en\", \"pt\"), found by ear when absent. Nothing is placed on the timeline: read the segments, correct them if needed, and pass them to `captions_place`. One transcription runs at a time.",
+            "captions.transcribe",
+            Raw,
+        ),
+        method(
+            "captions_place",
+            "Place heard captions",
+            "Puts transcribed words on the timeline as captions over their clip, each where it was said, as one undo step: `clipId` the clip that was heard, `segments` as `captions_transcribe` found them or corrected ([{start, end, text}], seconds into the clip's sound). `placement` is \"top\", \"middle\" or \"bottom\" (bottom by default) and `size` \"small\", \"medium\" or \"large\". For captions at timeline times of your own, use `captions_add`.",
+            "captions.place",
+            Summary,
+        ),
+        method(
+            "captions_cancel",
+            "Cancel a transcription",
+            "Stops a running transcription job; it then ends as \"cancelled\".",
+            "captions.cancel",
+            Raw,
+        )
+        .destroying(),
+        method(
+            "speech_speak",
+            "Read text aloud",
+            "Reads `text` aloud into a sound file in the project's folder, with a downloaded speech model (`model`) and one of its voices (`voice`, an id from `models_list` whose family is the model's), as a job: returns at once with a `job`; `job_wait` then gives `result.file` and `result.duration` in seconds. `speed` is the speaking rate, 1.0 the voice's own. Nothing is placed: `media_import` the file, then `clip_add` it to a lane. One reading runs at a time.",
+            "speech.speak",
+            Raw,
+        ),
+        method(
+            "speech_cancel",
+            "Cancel a reading",
+            "Stops a running reading-aloud job; it then ends as \"cancelled\".",
+            "speech.cancel",
+            Raw,
+        )
+        .destroying(),
+        method(
+            "clip_freeze",
+            "Freeze a frame",
+            "Holds the picture a video or image clip shows at `time` (seconds on the timeline, strictly inside the clip) for `duration` seconds (1 by default): the clip is split there, the still laid between its halves and the rest of the lane moved on by the hold, as one undo step. The hold is the clip on that lane that starts at `time`.",
+            "clips.freeze",
+            Summary,
+        ),
+        method(
+            "clip_replace",
+            "Replace a clip's file",
+            "Points a clip at another `file`, probed as an import is: the clip keeps its place, length, effects and look, and shows the new file from the same in-point (or from its start, when the new file is shorter than that). One undo step.",
+            "clips.replace",
+            Summary,
+        ),
+        method(
+            "clip_reverse",
+            "Reverse a clip",
+            "Writes the span a video or sound clip shows of its file backwards, into the project's cache, as a job: returns at once with a `job`; `job_wait` then gives `result` {clipId, file, sourceStart, covered}. The clip is not changed yet: pass those four fields to `clip_use_reversed`. The imported file is never changed. One reverse runs at a time.",
+            "clips.reverse",
+            Raw,
+        ),
+        method(
+            "clip_use_reversed",
+            "Show a clip reversed",
+            "Points a clip at the reversed copy `clip_reverse` wrote, as one undo step: `clipId`, `file`, `sourceStart` and `covered` exactly as the finished job's `result` gave them. Refused when the clip has been trimmed or moved on its file since the reverse began; reverse it again then.",
+            "clips.useReversed",
+            Summary,
+        ),
+        method(
+            "reverse_cancel",
+            "Cancel a reverse",
+            "Stops a running reverse job; it then ends as \"cancelled\".",
+            "reverse.cancel",
+            Raw,
+        )
+        .destroying(),
+        method(
+            "template_save",
+            "Save a project as a template",
+            "Packs an open project into a new template bundle called `name` in the template library, its media the slots a project made from it fills. `template_list` then lists it and `template_instantiate` makes projects from it.",
+            "template.save",
+            Raw,
+        ),
+        method(
+            "project_document",
+            "The project file's document",
+            "An open project's document exactly as it is saved in its project file: every table, in the file's own units (times in ticks, 705,600,000 to the second). For checking what a save will write; `timeline_read` and `project_get` are the readable forms.",
+            "project.document",
+            Raw,
+        )
+        .reading(),
+        Tool {
+            name: "media_filmstrip",
+            title: "Look through a video",
+            description: "A strip of `count` pictures (1-60) from a video `file`, side by side at `height` pixels (16-240), evenly across `from`..`to` seconds of it (the whole file when absent), returned as one image: a contact sheet to see what a video holds and where, before cutting it. The file need not be imported.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::Image {
+                method: "media.filmstrip",
+            },
+        },
+        method(
+            "media_peaks",
+            "A sound's loudness outline",
+            "The loudness outline of a `file`'s sound: the lowest and highest sample in each slice, `perSecond` slices a second (20 by default), for finding silences, beats and where speech starts. `stream` picks a sound stream by index. With `path` naming an open project the outline is cached in its folder.",
+            "media.peaks",
+            Raw,
+        )
+        .reading(),
         Tool {
             name: "preview_frame",
             title: "Preview a frame",
@@ -667,6 +837,7 @@ fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
             Some(schema)
         }
         Action::PreviewFrame => schemas.method("preview.frame"),
+        Action::Image { method } => schemas.method(method),
         Action::Mask => {
             let update = schemas.command("updateClip")?;
             let mut masks = update
@@ -777,6 +948,7 @@ fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, A
         }
         Action::ExportWait => export_wait(arguments, backend, context.cancelled, context.progress),
         Action::PreviewFrame => preview(arguments, backend),
+        Action::Image { method } => image(method, arguments, backend),
         Action::Mask => {
             let result = backend.call(mask(arguments)?)?;
             Ok(Outcome::json(summary::view(&result)))
@@ -910,8 +1082,10 @@ fn export_wait(
             let stage = current["stage"].as_str().unwrap_or_default();
             let place = stage_place(stage) as f64;
             let fraction = current["fraction"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
-            let overall = if running {
+            let overall = if running && export_stage(stage) {
                 ((place + fraction) / STAGES as f64 * 100.0).min(99.9)
+            } else if running {
+                (fraction * 100.0).min(99.9)
             } else {
                 100.0
             };
@@ -941,7 +1115,7 @@ fn export_wait(
             ));
         }
         if Instant::now() >= until {
-            current["note"] = json!("still running: call export_wait again, or export_status");
+            current["note"] = json!("still running: wait on it again, or ask its status");
             return Ok(Outcome::json(current));
         }
         std::thread::sleep(POLL);
@@ -1000,6 +1174,25 @@ fn preview(mut arguments: Value, backend: &mut dyn Backend) -> Result<Outcome, A
     })
 }
 
+/// A method that replies with a picture, as an image to look at.
+fn image(method: &str, arguments: Value, backend: &mut dyn Backend) -> Result<Outcome, ApiError> {
+    let result = backend.call(request(method, arguments)?)?;
+    let Some(png) = result.get("png").and_then(Value::as_str) else {
+        return Ok(Outcome::json(result));
+    };
+    Ok(Outcome {
+        content: vec![
+            json!({ "type": "image", "data": png, "mimeType": "image/png" }),
+            json!({
+                "type": "text",
+                "text": format!("{}×{}.", result["width"], result["height"]),
+            }),
+        ],
+        structured: Some(json!({ "width": result["width"], "height": result["height"] })),
+        is_error: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1009,6 +1202,58 @@ mod tests {
     fn samples() -> Vec<(&'static str, Value)> {
         vec![
             ("concat_version", json!({})),
+            ("job_status", json!({ "job": "j1" })),
+            ("job_wait", json!({ "job": "j1", "timeoutSeconds": 120 })),
+            ("models_list", json!({})),
+            (
+                "models_download",
+                json!({ "kind": "transcriber", "id": "base" }),
+            ),
+            ("models_delete", json!({ "kind": "speech", "id": "kokoro" })),
+            (
+                "captions_transcribe",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "model": "base", "language": "en" }),
+            ),
+            (
+                "captions_place",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "segments": [{ "start": 0.4, "end": 1.9, "text": "Hello there" }], "placement": "bottom", "size": "medium" }),
+            ),
+            ("captions_cancel", json!({ "job": "j1" })),
+            (
+                "speech_speak",
+                json!({ "path": "/tmp/Cut", "text": "Hello there", "model": "kokoro", "voice": 3, "speed": 1.1 }),
+            ),
+            ("speech_cancel", json!({ "job": "j1" })),
+            (
+                "clip_freeze",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "time": 2.0, "duration": 1.5 }),
+            ),
+            (
+                "clip_replace",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "file": "/tmp/b.mp4" }),
+            ),
+            (
+                "clip_reverse",
+                json!({ "path": "/tmp/Cut", "clipId": "c1" }),
+            ),
+            (
+                "clip_use_reversed",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "file": "/tmp/Cut/cache/r.mp4", "sourceStart": 0.0, "covered": 4.0 }),
+            ),
+            ("reverse_cancel", json!({ "job": "j1" })),
+            (
+                "template_save",
+                json!({ "path": "/tmp/Cut", "name": "Weekly demo" }),
+            ),
+            ("project_document", json!({ "path": "/tmp/Cut" })),
+            (
+                "media_filmstrip",
+                json!({ "file": "/tmp/a.mp4", "from": 0.0, "to": 10.0, "count": 8, "height": 120 }),
+            ),
+            (
+                "media_peaks",
+                json!({ "file": "/tmp/a.mp4", "perSecond": 10.0 }),
+            ),
             ("project_list", json!({})),
             (
                 "project_create",
@@ -1208,6 +1453,7 @@ mod tests {
                     request("export.status", sample)
                 }
                 Action::PreviewFrame => request("preview.frame", sample.clone()),
+                Action::Image { method } => request(method, sample.clone()),
                 Action::Mask => mask(sample.clone()),
             };
             let built = built.unwrap_or_else(|error| panic!("{name}: {error}"));

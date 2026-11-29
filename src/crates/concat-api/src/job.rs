@@ -120,14 +120,20 @@ impl Book {
                 status.stage = Some(stage.clone());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
-            Event::CaptionsDone { .. } | Event::ModelsDone { .. } => {
+            Event::ModelsDone { .. } => {
                 status.state = JobState::Done;
                 status.fraction = 1.0;
+            }
+            Event::CaptionsDone { .. } => {
+                status.state = JobState::Done;
+                status.fraction = 1.0;
+                status.result = found(event);
             }
             Event::SpeechDone { file, .. } | Event::ReverseDone { file, .. } => {
                 status.state = JobState::Done;
                 status.output = file.clone();
                 status.fraction = 1.0;
+                status.result = found(event);
             }
             Event::SpeechProgress {
                 stage, fraction, ..
@@ -202,6 +208,23 @@ impl Book {
     }
 }
 
+/// What a job's last event carries beyond naming the job and its project:
+/// the event's own fields, as it writes them. Events are heard once, so
+/// this is what a caller that asks afterwards is given in their place.
+fn found(event: &Event) -> Option<serde_json::Value> {
+    let serde_json::Value::Object(mut written) = serde_json::to_value(event).ok()? else {
+        return None;
+    };
+    let mut fields = match written.remove("params") {
+        Some(serde_json::Value::Object(params)) => params,
+        _ => written,
+    };
+    for known in ["event", "method", "job", "path"] {
+        fields.remove(known);
+    }
+    Some(serde_json::Value::Object(fields))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,6 +233,46 @@ mod tests {
         let flag = Arc::new(AtomicBool::new(false));
         book.start(JobStatus::running(job, "/p", "/o.mp4"), Arc::clone(&flag));
         flag
+    }
+
+    /// A transcription's words are in its event and nowhere else: a
+    /// caller that asks afterwards finds them in the status.
+    #[test]
+    fn a_finished_job_keeps_what_it_found() {
+        let book = Book::default();
+        begun(&book, "j1");
+        book.record(&Event::CaptionsDone {
+            job: "j1".to_owned(),
+            path: "/p".to_owned(),
+            clip_id: "c1".to_owned(),
+            segments: vec![crate::message::CaptionSegment {
+                start: 0.5,
+                end: 2.0,
+                text: "hello".to_owned(),
+            }],
+        });
+        let status = book.status("j1").expect("remembered");
+        assert_eq!(status.state, JobState::Done);
+        let result = status.result.expect("what it found");
+        assert_eq!(result["clipId"], "c1");
+        assert_eq!(result["segments"][0]["text"], "hello");
+        assert!(result.get("job").is_none() && result.get("path").is_none());
+
+        begun(&book, "j2");
+        book.record(&Event::ReverseDone {
+            job: "j2".to_owned(),
+            path: "/p".to_owned(),
+            clip_id: "c2".to_owned(),
+            file: "/p/cache/r.mp4".to_owned(),
+            source_start: 1.0,
+            covered: 4.0,
+        });
+        let result = book
+            .status("j2")
+            .and_then(|status| status.result)
+            .expect("found");
+        assert_eq!(result["sourceStart"], 1.0);
+        assert_eq!(result["covered"], 4.0);
     }
 
     #[test]
