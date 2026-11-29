@@ -78,6 +78,17 @@ enum SourceLister {
 }
 
 enum WindowFocus {
+    /// Brings the window's application forward, without ending the process:
+    /// what a recording does before it starts.
+    static func bringForward(windowID: CGWindowID) async {
+        guard
+            let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+            let window = content.windows.first(where: { $0.windowID == windowID }),
+            let pid = window.owningApplication?.processID
+        else { return }
+        _ = NSRunningApplication(processIdentifier: pid)?.activate()
+    }
+
     static func run(windowID: CGWindowID) async {
         guard
             let content = try? await SCShareableContent.excludingDesktopWindows(

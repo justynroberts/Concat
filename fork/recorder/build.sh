@@ -18,7 +18,7 @@ swiftc -swift-version 5 -O -target "$(uname -m)-apple-macosx14.0" \
   -framework ScreenCaptureKit -framework AVFoundation -framework AppKit \
   -framework CoreMedia -framework CoreGraphics \
   "$here/Sources/Support.swift" "$here/Sources/Globals.swift" "$here/Sources/Sources.swift" \
-  "$here/Sources/InputTracker.swift" "$here/Sources/CaptureSession.swift" "$here/Sources/Extras.swift" \
+  "$here/Sources/InputTracker.swift" "$here/Sources/CaptureSession.swift" "$here/Sources/Extras.swift" "$here/Sources/Overlay.swift" \
   "$here/Sources/main.swift" \
   -o "$out"
 echo "built $out"

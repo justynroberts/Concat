@@ -46,10 +46,10 @@ enum DeviceLister {
 /// screen's movie, and says in `camera.json` when on the wall clock its
 /// first sample was: the one thing that lines it up with the screen.
 final class CameraRecorder: NSObject, AVCaptureFileOutputRecordingDelegate {
-    private let session = AVCaptureSession()
+    let session = AVCaptureSession()
     private let output = AVCaptureMovieFileOutput()
     private let dir: String
-    private var hasVideo = false
+    private(set) var hasVideo = false
     private var hasAudio = false
     private var finished: (() -> Void)?
 
@@ -76,9 +76,10 @@ final class CameraRecorder: NSObject, AVCaptureFileOutputRecordingDelegate {
         return devices.first { $0.uniqueID == wanted || $0.localizedName == wanted }
     }
 
-    /// Sets up and starts. Returns false, having said why, when neither a
-    /// camera nor a microphone could be had.
-    func start(camera: String?, microphone: String?) -> Bool {
+    /// Sets up and runs the devices, so the bubble can show the camera
+    /// before anything is recorded. Returns false, having said why, when
+    /// neither a camera nor a microphone could be had.
+    func prepare(camera: String?, microphone: String?) -> Bool {
         session.beginConfiguration()
         session.sessionPreset = .high
         if let camera, Self.allowed(.video),
@@ -104,8 +105,12 @@ final class CameraRecorder: NSObject, AVCaptureFileOutputRecordingDelegate {
         session.addOutput(output)
         session.commitConfiguration()
         session.startRunning()
-        output.startRecording(to: URL(fileURLWithPath: dir + "/camera.mov"), recordingDelegate: self)
         return true
+    }
+
+    /// Starts writing `camera.mov`.
+    func record() {
+        output.startRecording(to: URL(fileURLWithPath: dir + "/camera.mov"), recordingDelegate: self)
     }
 
     func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL, from connections: [AVCaptureConnection]) {

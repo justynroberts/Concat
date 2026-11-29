@@ -31,7 +31,9 @@ let command = args.positional.first ?? "help"
 // Except with a countdown: a process that cannot come forward cannot put a
 // window up, and the countdown is one. An accessory has no Dock icon either.
 let app = NSApplication.shared
-app.setActivationPolicy(command == "record" && (args.int("countdown") ?? 0) > 0 ? .accessory : .prohibited)
+// A recording puts up windows of its own (the countdown, the control bar,
+// the camera), and so is an accessory: windows, but no Dock icon.
+app.setActivationPolicy(command == "record" ? .accessory : .prohibited)
 
 /// One-shot commands talk to `replayd`, which can wedge. A process that hangs
 /// there keeps a capture connection open and poisons every later attempt to
@@ -51,6 +53,20 @@ switch command {
 case "list":
     startWatchdog(seconds: 8, label: "list")
     Task { await SourceLister.run() }
+    RunLoop.main.run()
+
+case "thumbs":
+    // A picture of each source, for the picker: written to --dir, named
+    // --prefix-display-<id>.png and --prefix-window-<id>.png.
+    startWatchdog(seconds: 20, label: "thumbs")
+    Task {
+        let written = await Thumbnails.write(
+            dir: args.string("dir") ?? NSTemporaryDirectory(),
+            prefix: args.string("prefix") ?? "thumb",
+            width: args.int("width") ?? 360)
+        emit(["event": "thumbs", "thumbs": written])
+        exit(0)
+    }
     RunLoop.main.run()
 
 case "devices":
@@ -92,10 +108,15 @@ case "record":
     // A camera, a microphone, or both, into a movie of their own beside the
     // screen's. Ended first, so its file is whole before the take is.
     var camera: CameraRecorder?
+    var bar: ControlBar?
+    var bubble: CameraBubble?
     var stopping = false
     func stopAll() {
         guard !stopping else { return }
         stopping = true
+        bar?.close()
+        bubble?.close()
+        Parent.bringBack()
         Task {
             await camera?.stop()
             await session.finish()
@@ -125,15 +146,36 @@ case "record":
     }
     StopKey.install { DispatchQueue.main.async { stopAll() } }
 
-    Countdown.run(seconds: args.int("countdown") ?? 0, displayID: options.displayID) {
-        if args.string("camera") != nil || args.string("mic") != nil {
-            let recorder = CameraRecorder(dir: outputDir)
-            try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
-            if recorder.start(camera: args.string("camera"), microphone: args.string("mic")) {
-                camera = recorder
+    // FinCut steps aside, a chosen window comes forward, and the camera's
+    // bubble goes up first, so the person can frame themselves during the
+    // countdown. The bar and the bubble are up before the capture starts,
+    // because the capture leaves out the windows of this process that it
+    // can see when it starts.
+    if args.bool("hide-parent", default: true) { Parent.hide() }
+    if let window = options.windowID {
+        Task { await WindowFocus.bringForward(windowID: window) }
+    }
+    if args.string("camera") != nil || args.string("mic") != nil {
+        try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
+        let recorder = CameraRecorder(dir: outputDir)
+        if recorder.prepare(camera: args.string("camera"), microphone: args.string("mic")) {
+            camera = recorder
+            if recorder.hasVideo {
+                bubble = CameraBubble(session: recorder.session, displayID: options.displayID)
+                bubble?.show()
             }
         }
-        Task { await session.start() }
+    }
+    bar = ControlBar(displayID: options.displayID) { DispatchQueue.main.async { stopAll() } }
+
+    Countdown.run(seconds: args.int("countdown") ?? 0, displayID: options.displayID) {
+        bar?.show()
+        // A turn of the loop for the window server to know the bar is there.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            camera?.record()
+            bar?.startClock()
+            Task { await session.start() }
+        }
     }
     RunLoop.main.run()
 
