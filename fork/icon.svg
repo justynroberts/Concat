@@ -1,6 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <rect x="100" y="100" width="824" height="824" rx="184" fill="#16202b"/>
-  <rect x="232" y="300" width="250" height="424" rx="28" fill="#e8eef4"/>
-  <rect x="542" y="300" width="250" height="424" rx="28" fill="#f2a53a"/>
-  <rect x="500" y="232" width="24" height="560" rx="12" fill="#e8eef4"/>
+  <defs>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="#0b0d11"/>
+  <g clip-path="url(#tile)">
+    <!-- the timeline: three lanes of clips, cut where the playhead stands -->
+    <rect x="100" y="318" width="356" height="112" rx="22" fill="#ffb340"/>
+    <rect x="500" y="318" width="250" height="112" rx="22" fill="#ffb340" opacity="0.45"/>
+    <rect x="212" y="456" width="244" height="112" rx="22" fill="#3ad3e6"/>
+    <rect x="500" y="456" width="424" height="112" rx="22" fill="#3ad3e6" opacity="0.45"/>
+    <rect x="100" y="594" width="300" height="112" rx="22" fill="#e8eef4" opacity="0.9"/>
+    <rect x="500" y="594" width="170" height="112" rx="22" fill="#e8eef4" opacity="0.4"/>
+  </g>
+  <!-- the playhead -->
+  <rect x="466" y="236" width="24" height="552" rx="12" fill="#ffffff"/>
+  <path d="M430 212h96a14 14 0 0 1 12 21l-48 62a14 14 0 0 1-24 0l-48-62a14 14 0 0 1 12-21z" fill="#ffffff"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="none" stroke="#2a313c" stroke-width="6"/>
 </svg>
