@@ -61,3 +61,6 @@ desktop.ini
 
 # Audits are working notes for whoever runs them, not part of the source
 audit/
+
+# The fork's local release output (fork/release-macos.sh).
+/dist/
