@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
+# SPDX-FileCopyrightText: 2026 Justyn Roberts
 #
 # Cuts a signed, notarised macOS release of this fork, locally.
 #
@@ -183,6 +183,8 @@ $NAME is a fork of [Concat](https://github.com/jub0t/Concat) $engine, the open-s
 
 - The built-in MCP server covers the whole API: transcription, text-to-speech, speech-model downloads, reverse, freeze frame, replace media, saving templates, a video contact sheet and a sound outline, plus \`job_status\` and \`job_wait\` for any job. See \`docs/MCP.md\`.
 - The macOS build is signed with a Developer ID and notarised, so it opens without a Gatekeeper warning.
+- It is FinCut throughout: its own name in the window and its messages, its own icon, its own settings folder (\`~/Library/Application Support/$BUNDLE_ID\`), and it reads this repository's releases, not Concat's.
+- \`fork/video/\` has scripts that drive it over MCP: an incident recap video from a PagerDuty incident id, built on a template you can restyle in the window, and a promo laid out by hand.
 
 **Install**
 
