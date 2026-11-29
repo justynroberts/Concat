@@ -1666,8 +1666,10 @@ global Links {
         name: "report", glyph: Glyph.bug, external: true,
         title: I18n.t("start.reportProblem"),
     };
-    out property <[HomeLink]> desk: [docs, keys, code, chat, report];
-    out property <[HomeLink]> phone: [docs, code, chat, report];
+    // Without `chat`: the Discord is Concat's, and a fork's questions are
+    // not its to answer.
+    out property <[HomeLink]> desk: [docs, keys, code, report];
+    out property <[HomeLink]> phone: [docs, code, report];
 }
 
 // A soft light of colour behind the news card: a radial fade from `tint`
@@ -1810,11 +1812,33 @@ component WideHome inherits Rectangle {
         property <length> news-h: 156px;
         /// The news card is the one thing here a short window can do
         /// without: the verbs and the links keep their room first.
-        property <bool> news: self.height >= self.verbs-h + self.links-h + self.news-h + 64px;
+        property <bool> news: self.height >= self.verbs-h + self.links-h + self.news-h + 120px;
 
         VerticalLayout {
             padding: 12px;
             spacing: 8px;
+
+            // The fork's name, and what it is a fork of.
+            VerticalLayout {
+                padding-left: 6px;
+                padding-top: 4px;
+                padding-bottom: 8px;
+                spacing: 2px;
+
+                Text {
+                    text: "FinCut";
+                    color: Theme.fg;
+                    font-size: 18px;
+                    font-weight: 600;
+                    letter-spacing: -0.3px;
+                }
+
+                Text {
+                    text: "A remix of Concat";
+                    color: Theme.fg-muted;
+                    font-size: 12px;
+                }
+            }
 
             SideButton {
                 primary: true;

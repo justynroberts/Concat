@@ -450,6 +450,57 @@ pub enum Request {
         job: String,
     },
 
+    /// What the screen recorder can record: the displays and the windows,
+    /// each with the id [`Request::CaptureStart`] takes, and whether
+    /// Screen Recording has been allowed. macOS only.
+    #[serde(rename = "capture.sources")]
+    CaptureSources,
+    /// Starts recording the screen into a take: a folder holding a
+    /// `screen.mp4` with no pointer in it, the pointer's path and the
+    /// clicks beside it, and the picture's geometry. One recording runs
+    /// at a time, and it runs until [`Request::CaptureStop`]. The editor's
+    /// own windows are left out of the picture. The first time, macOS
+    /// asks for Screen Recording, and the call fails until it is given.
+    #[serde(rename = "capture.start")]
+    CaptureStart {
+        /// The take's folder; one named for the time, under the user's
+        /// Movies, when absent.
+        #[serde(default)]
+        output: Option<String>,
+        /// The display to record, by id; the main display when neither
+        /// this nor a window is given.
+        #[serde(default)]
+        display: Option<u32>,
+        /// A window to record in place of a display, by id.
+        #[serde(default)]
+        window: Option<u32>,
+        /// Frames a second; 60 when absent.
+        #[serde(default)]
+        fps: Option<u32>,
+        /// Whether the system's sound is recorded; it is when absent.
+        #[serde(default)]
+        audio: Option<bool>,
+        /// The widest the picture is kept, in pixels.
+        #[serde(default)]
+        max_width: Option<u32>,
+    },
+    /// Stops the recording and returns its take: the folder, its length
+    /// and its frames. Pass the folder to [`Request::TakeImport`].
+    #[serde(rename = "capture.stop")]
+    CaptureStop,
+    /// Lays a take out on an open project's timeline, already edited: the
+    /// screen with a zoom shot wherever the person clicked, scrolled or
+    /// came to rest, the pointer redrawn and smoothed on a lane of its
+    /// own, and a ring at each click. All of it is ordinary clips and
+    /// keys, to move, retime or remove.
+    #[serde(rename = "take.import")]
+    TakeImport {
+        /// The project folder.
+        path: String,
+        /// The take's folder, as [`Request::CaptureStop`] gave it.
+        take: String,
+    },
+
     /// Composites the true frame at one instant. Written as a PNG to
     /// `output` when there is one, and handed back inline as a
     /// [`Picture`] otherwise, for a caller on the far side of a socket.
@@ -615,6 +666,9 @@ pub enum Reply {
     Bounds(Vec<ClipBounds>),
     /// [`Request::MediaPeaks`].
     Peaks(PeaksInfo),
+    /// [`Request::CaptureSources`], [`Request::CaptureStart`] and
+    /// [`Request::CaptureStop`]: what the recorder said, as it said it.
+    Capture(serde_json::Value),
 }
 
 /// One title's or shape's painted block, in fractions of the frame, before

@@ -681,6 +681,35 @@ pub fn catalogue() -> Vec<Tool> {
             Raw,
         )
         .reading(),
+        method(
+            "capture_sources",
+            "What can be recorded",
+            "The displays and windows the screen recorder can record, each with the `id` that `capture_start` takes, plus `screenRecording` (whether macOS has allowed it) and `recording` (whether a recording is running now). macOS 14 or later.",
+            "capture.sources",
+            Raw,
+        )
+        .reading(),
+        method(
+            "capture_start",
+            "Start recording the screen",
+            "Starts recording a display (`display`, an id from `capture_sources`; the main one by default) or one window (`window`) into a take, and returns at once with the take's folder. The picture has no pointer in it: the pointer's path and every click are recorded beside it, which is what `take_import` builds the zooms and the redrawn pointer from. It records until `capture_stop`. `fps` is 60 by default, `audio` (the system's sound) is on by default, `maxWidth` caps the picture's width in pixels. The editor's own windows are left out. The first time, macOS asks the person for Screen Recording and this fails until they allow it.",
+            "capture.start",
+            Raw,
+        ),
+        method(
+            "capture_stop",
+            "Stop recording the screen",
+            "Stops the recording and returns its take: `take` (the folder), `duration` in seconds and `frames`. Pass `take` to `take_import`.",
+            "capture.stop",
+            Raw,
+        ),
+        method(
+            "take_import",
+            "Lay a take out, already edited",
+            "Puts a recorded take (`take`, its folder) on an open project's timeline as an edit: the screen clip with a zoom shot keyed in wherever the person clicked, scrolled or came to rest, the pointer redrawn and smoothed on a lane of its own, and a ring at each click. The project's frame decides the framing, so set it first (`project_set_video`) for a vertical cut. Everything it lays is ordinary clips and keyframes: move, retime or remove them like any other.",
+            "take.import",
+            Summary,
+        ),
         Tool {
             name: "preview_frame",
             title: "Preview a frame",
@@ -1203,6 +1232,16 @@ mod tests {
         vec![
             ("concat_version", json!({})),
             ("job_status", json!({ "job": "j1" })),
+            ("capture_sources", json!({})),
+            (
+                "capture_start",
+                json!({ "display": 1, "fps": 30, "audio": false, "maxWidth": 1920 }),
+            ),
+            ("capture_stop", json!({})),
+            (
+                "take_import",
+                json!({ "path": "/tmp/Cut", "take": "/tmp/takes/take-1" }),
+            ),
             ("job_wait", json!({ "job": "j1", "timeoutSeconds": 120 })),
             ("models_list", json!({})),
             (

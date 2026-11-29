@@ -77,7 +77,8 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "captions.place"
         | "clips.freeze"
         | "clips.replace"
-        | "clips.useReversed" => of::<EditorView>(generator),
+        | "clips.useReversed"
+        | "take.import" => of::<EditorView>(generator),
         "project.close" | "project.save" | "export.cancel" | "captions.cancel"
         | "models.delete" | "speech.cancel" | "reverse.cancel" => of::<Done>(generator),
         "project.list" => of::<Vec<ProjectInfo>>(generator),
@@ -101,6 +102,18 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         "media.filmstrip" => of::<Picture>(generator),
         "media.peaks" => of::<PeaksInfo>(generator),
         "export.status" => of::<JobStatus>(generator),
+        "capture.sources" => json!({
+            "type": "object",
+            "description": "What can be recorded: `displays` and `windows`, each with the `id` a recording takes, `screenRecording` (whether macOS allows it) and `recording` (whether one is running)."
+        }),
+        "capture.start" => json!({
+            "type": "object",
+            "description": "The recording that began: its picture's `width`, `height` and `fps`, and `take`, the folder it is written into."
+        }),
+        "capture.stop" => json!({
+            "type": "object",
+            "description": "The take that was recorded: `take` (its folder), `duration` in seconds and `frames`."
+        }),
         "preview.frame" => json!({
             "description": "The file written when the request names an `output`; the picture itself when it does not.",
             "oneOf": [of::<Written>(generator), of::<Picture>(generator)]

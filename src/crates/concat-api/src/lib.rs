@@ -35,6 +35,7 @@ pub mod message;
 #[cfg(test)]
 mod project_close_tests;
 pub mod rpc;
+mod take;
 pub mod wire;
 
 use std::collections::BTreeMap;
@@ -262,6 +263,8 @@ pub struct Api {
     speech: Arc<concat_speech::Speech>,
     /// The one-at-a-time slot reversed copies are written through.
     reversers: Arc<concat_host::Reversers>,
+    /// The screen recording that is running, if one is.
+    recording: Option<concat_host::capture::Recording>,
 }
 
 /// A way to stop the jobs of one [`Api`] from any thread, without waiting
@@ -330,6 +333,7 @@ impl Api {
             transcriber: Arc::new(concat_speech::Transcriber::new()),
             speech: Arc::new(concat_speech::Speech::new()),
             reversers: Arc::new(concat_host::Reversers::new()),
+            recording: None,
         }
     }
 
@@ -622,6 +626,27 @@ impl Api {
                 self.cancel_reverse(&job)?;
                 Ok(Reply::Done(Done {}))
             }
+            Request::CaptureSources => Ok(Reply::Capture(self.capture_sources()?)),
+            Request::CaptureStart {
+                output,
+                display,
+                window,
+                fps,
+                audio,
+                max_width,
+            } => Ok(Reply::Capture(self.capture_start(
+                output,
+                concat_host::capture::Options {
+                    display,
+                    window,
+                    fps,
+                    audio,
+                    max_width,
+                    exclude: vec![std::process::id()],
+                },
+            )?)),
+            Request::CaptureStop => Ok(Reply::Capture(self.capture_stop()?)),
+            Request::TakeImport { path, take } => view(self.import_take(&path, &take)?),
             Request::ExportCancel { job } => {
                 self.cancel(&job)?;
                 Ok(Reply::Done(Done {}))

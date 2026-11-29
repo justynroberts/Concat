@@ -45,7 +45,7 @@ identity=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer I
 [ -n "$identity" ] || die "no Developer ID Application identity in the keychain"
 xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 \
   || die "the notarytool keychain profile '$PROFILE' does not answer"
-for tool in dylibbundler rsvg-convert iconutil; do
+for tool in dylibbundler rsvg-convert iconutil swiftc; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 echo "signing as: ${identity%% (*}"
@@ -61,6 +61,9 @@ export FFMPEG_DIR="$ffmpeg" PKG_CONFIG_PATH="$ffmpeg/lib/pkgconfig"
 say "bundle"
 rm -rf "$out"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp src/target/app/concat "$app/Contents/MacOS/concat"
+# The screen recorder: a helper beside the app's own program, where the
+# app looks for it (concat-host's capture.rs).
+fork/recorder/build.sh "$app/Contents/MacOS/fincut-recorder" >/dev/null
 
 iconset="$out/$NAME.iconset"; mkdir "$iconset"
 for size in 16 32 128 256 512; do
@@ -111,6 +114,7 @@ cat > "$entitlements" <<'PLIST'
 PLIST
 find "$app/Contents/Frameworks" -name '*.dylib' -exec \
   codesign --force --options runtime --timestamp -s "$identity" {} \;
+codesign --force --options runtime --timestamp -s "$identity" "$app/Contents/MacOS/fincut-recorder"
 codesign --force --options runtime --timestamp --entitlements "$entitlements" -s "$identity" "$app/Contents/MacOS/concat"
 codesign --force --options runtime --timestamp --entitlements "$entitlements" -s "$identity" "$app"
 codesign --verify --deep --strict "$app"
@@ -184,6 +188,7 @@ $NAME is a remix of [Concat](https://github.com/jub0t/Concat) $engine, the open-
 - The built-in MCP server covers the whole API: transcription, text-to-speech, speech-model downloads, reverse, freeze frame, replace media, saving templates, a video contact sheet and a sound outline, plus \`job_status\` and \`job_wait\` for any job. See \`docs/MCP.md\`.
 - The macOS build is signed with a Developer ID and notarised, so it opens without a Gatekeeper warning.
 - It is FinCut throughout: its own name in the window and its messages, its own icon, its own settings folder (\`~/Library/Application Support/$BUNDLE_ID\`), and it reads this repository's releases, not Concat's.
+- It records the screen. A take is the picture with no pointer in it and the pointer's path beside it, and it lands on the timeline already edited: a zoom shot wherever you clicked, scrolled or came to rest, the pointer redrawn and smoothed, a ring at each click, all as ordinary clips and keyframes. From an agent: \`capture_sources\`, \`capture_start\`, \`capture_stop\`, \`take_import\`. macOS 14 or later, and macOS asks for Screen Recording the first time.
 - \`fork/video/\` has scripts that drive it over MCP: an incident recap video from a PagerDuty incident id, built on a template you can restyle in the window, and a promo laid out by hand.
 
 **Install**

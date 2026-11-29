@@ -1177,6 +1177,7 @@ dependencies = [
  "concat-export",
  "concat-host",
  "concat-speech",
+ "concat-take",
  "png 0.17.16",
  "schemars",
  "serde",
@@ -1423,6 +1424,13 @@ name = "concat-stretch"
 version = "0.2.13"
 dependencies = [
  "cc",
+]
+
+[[package]]
+name = "concat-take"
+version = "0.2.13"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
