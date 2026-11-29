@@ -483,6 +483,18 @@ pub enum Request {
         /// The widest the picture is kept, in pixels.
         #[serde(default)]
         max_width: Option<u32>,
+        /// A camera to record beside the screen: an id from
+        /// [`Request::CaptureSources`], or "default". It lands on the
+        /// timeline as a round picture in the corner.
+        #[serde(default)]
+        camera: Option<String>,
+        /// A microphone to record with it: an id, or "default".
+        #[serde(default)]
+        microphone: Option<String>,
+        /// Seconds counted down over the screen before recording begins;
+        /// none when absent.
+        #[serde(default)]
+        countdown: Option<u32>,
     },
     /// Stops the recording and returns its take: the folder, its length
     /// and its frames. Pass the folder to [`Request::TakeImport`].

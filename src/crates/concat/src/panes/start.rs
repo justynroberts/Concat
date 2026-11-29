@@ -48,6 +48,15 @@ pub enum StartMsg {
     OpenChosen(PathBuf),
     /// Make a project of a CapCut draft, picked from CapCut's drafts.
     ImportCapcut,
+    /// Record screen was pressed: put up the sheet a recording is set up
+    /// on, or end the recording that is running and open it as a project.
+    Record,
+    /// One choice on the recording sheet: which, and the index chosen.
+    RecordChoose(String, usize),
+    /// Start recording, as the sheet describes.
+    RecordGo,
+    /// The recording sheet was dismissed.
+    RecordCancel,
     OpenRecent(String),
     ForgetRecent(String),
     /// Show a project's folder in the file manager.
@@ -123,6 +132,66 @@ pub fn link(name: &str) -> Option<String> {
     })
 }
 
+/// One thing the screen recorder can record.
+#[derive(Clone, Debug)]
+pub struct RecordSource {
+    /// A window, not a display.
+    pub window: bool,
+    /// Its id, as the recorder names it.
+    pub id: u32,
+    /// What the sheet calls it.
+    pub title: String,
+}
+
+/// The sheet a recording is set up on: what can be recorded, and what is
+/// chosen. The choices stay for the next recording.
+#[derive(Clone, Debug)]
+pub struct RecordSheet {
+    /// The sheet is up.
+    pub open: bool,
+    /// The displays, then the windows.
+    pub sources: Vec<RecordSource>,
+    /// Which of them.
+    pub source: usize,
+    /// The cameras: id and name.
+    pub cameras: Vec<(String, String)>,
+    /// 0 is none; otherwise one more than the camera's place.
+    pub camera: usize,
+    /// The microphones: id and name.
+    pub microphones: Vec<(String, String)>,
+    /// 0 is none; otherwise one more than the microphone's place.
+    pub microphone: usize,
+    /// 0 is 30 frames a second, 1 is 60.
+    pub rate: usize,
+    /// 0 is none, 1 is three seconds.
+    pub countdown: usize,
+    /// 0 is off, 1 records the system's sound.
+    pub audio: usize,
+}
+
+impl Default for RecordSheet {
+    fn default() -> Self {
+        RecordSheet {
+            open: false,
+            sources: Vec::new(),
+            source: 0,
+            cameras: Vec::new(),
+            camera: 0,
+            microphones: Vec::new(),
+            microphone: 0,
+            rate: 1,
+            countdown: 1,
+            audio: 1,
+        }
+    }
+}
+
+/// Words as the model a Slint list reads.
+fn names(words: impl Iterator<Item = String>) -> slint::ModelRc<slint::SharedString> {
+    let words: Vec<slint::SharedString> = words.map(Into::into).collect();
+    slint::ModelRc::from(std::rc::Rc::new(slint::VecModel::from(words)))
+}
+
 /// The sheet on the launch screen.
 pub struct StartPane {
     /// The sheet is up. Down again once the project it describes opens,
@@ -155,6 +224,12 @@ pub struct StartPane {
     /// sheet is about to make: imported into it once it opens, and let go
     /// if the sheet is put down instead.
     pub dropped: Vec<PathBuf>,
+    /// The recorder is beside the app: this build can record the screen.
+    pub can_record: bool,
+    /// The screen recording that is running, if one is.
+    pub recording: Option<concat_host::capture::Recording>,
+    /// The sheet a recording is set up on.
+    pub record: RecordSheet,
 }
 
 impl Default for StartPane {
@@ -176,6 +251,9 @@ impl Default for StartPane {
             query: String::new(),
             sort: SORT_RECENT,
             dropped: Vec::new(),
+            can_record: concat_host::capture::recorder().is_ok(),
+            recording: None,
+            record: RecordSheet::default(),
         }
     }
 }
@@ -293,6 +371,18 @@ impl StartPane {
             StartMsg::Create => self.create(studio),
             StartMsg::Open => self.open(),
             StartMsg::OpenChosen(folder) => Self::open_chosen(&folder, &self.location, studio),
+            StartMsg::Record => self.record(studio),
+            StartMsg::RecordChoose(what, index) => match what.as_str() {
+                "source" => self.record.source = index,
+                "camera" => self.record.camera = index,
+                "mic" => self.record.microphone = index,
+                "rate" => self.record.rate = index,
+                "countdown" => self.record.countdown = index,
+                "audio" => self.record.audio = index,
+                _ => {}
+            },
+            StartMsg::RecordGo => self.record_go(studio),
+            StartMsg::RecordCancel => self.record.open = false,
             StartMsg::ImportCapcut => {
                 let title = t("start.importCapcut");
                 let drafts = concat_host::capcut::drafts_folder()
@@ -511,6 +601,218 @@ impl StartPane {
         }
     }
 
+    /// Record screen. With a recording running, this is its Stop: the take
+    /// becomes a project beside the others and opens, zooms and pointer
+    /// already on the timeline. With none, the sheet goes up, its lists read
+    /// from the recorder as it does.
+    fn record(&mut self, studio: &mut Studio) {
+        let Some(recording) = self.recording.take() else {
+            self.record_open(studio);
+            return;
+        };
+        let take = recording.folder().to_owned();
+        let location = if self.location.trim().is_empty() {
+            default_location()
+        } else {
+            self.location.clone()
+        };
+        let made = recording
+            .stop()
+            .and_then(|stopped| Ok((Self::project_of_take(&take, &location)?, stopped)));
+        match made {
+            Ok((path, stopped)) => {
+                if let Err(error) = studio.open_project_at(&path) {
+                    studio.notify(&error, true);
+                    return;
+                }
+                let seconds = stopped["duration"].as_f64().unwrap_or(0.0).round();
+                studio.notify(&tf("start.recordingImported", &[&seconds]), false);
+            }
+            Err(error) => {
+                log::error!(
+                    "capture: {} did not become a project: {error}",
+                    take.display()
+                );
+                studio.notify(&tf("start.recordingFailed", &[&error]), true);
+            }
+        }
+    }
+
+    /// Reads what can be recorded and puts the sheet up. Without leave to
+    /// record the screen the sheet would only fail at Start, so that is
+    /// said here, where it can be put right.
+    fn record_open(&mut self, studio: &mut Studio) {
+        use concat_host::capture;
+        let allowed = capture::permissions(true)
+            .ok()
+            .and_then(|said| said["screenRecording"].as_bool())
+            .unwrap_or(false);
+        if !allowed {
+            studio.notify(&t("record.notAllowed"), true);
+            return;
+        }
+        let listed = match capture::sources() {
+            Ok(listed) => listed,
+            Err(error) => {
+                studio.notify(&tf("start.recordingFailed", &[&error]), true);
+                return;
+            }
+        };
+        let text = |value: &serde_json::Value, key: &str| {
+            value[key].as_str().unwrap_or_default().trim().to_owned()
+        };
+        let id =
+            |value: &serde_json::Value| value["id"].as_u64().and_then(|id| u32::try_from(id).ok());
+        let mut sources = Vec::new();
+        for display in listed["displays"].as_array().into_iter().flatten() {
+            if let Some(id) = id(display) {
+                sources.push(RecordSource {
+                    window: false,
+                    id,
+                    title: tf("record.display", &[&text(display, "name")]),
+                });
+            }
+        }
+        for window in listed["windows"].as_array().into_iter().flatten() {
+            let (app, title) = (text(window, "app"), text(window, "title"));
+            // FinCut's own windows are left out of every picture.
+            if window["pid"].as_u64() == Some(u64::from(std::process::id())) || app.is_empty() {
+                continue;
+            }
+            let Some(id) = id(window) else { continue };
+            let named = if title.is_empty() || title == app {
+                app
+            } else {
+                format!("{app} - {title}")
+            };
+            let named: String = named.chars().take(64).collect();
+            sources.push(RecordSource {
+                window: true,
+                id,
+                title: tf("record.window", &[&named]),
+            });
+        }
+        if sources.is_empty() {
+            studio.notify(&t("record.noSources"), true);
+            return;
+        }
+        let devices = capture::devices().unwrap_or(serde_json::Value::Null);
+        let named = |key: &str| -> Vec<(String, String)> {
+            devices[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|device| (text(device, "id"), text(device, "name")))
+                .collect()
+        };
+        self.record.cameras = named("cameras");
+        self.record.microphones = named("microphones");
+        self.record.sources = sources;
+        // What was chosen last time, where it is still there.
+        self.record.source = self.record.source.min(self.record.sources.len() - 1);
+        self.record.camera = self.record.camera.min(self.record.cameras.len());
+        self.record.microphone = self.record.microphone.min(self.record.microphones.len());
+        self.record.open = true;
+    }
+
+    /// Start, on the sheet: the countdown runs over the screen being
+    /// recorded, and the recording begins when it ends. This window is left
+    /// out of the picture.
+    fn record_go(&mut self, studio: &mut Studio) {
+        use concat_host::capture::{Options, Recording};
+        let Some(source) = self.record.sources.get(self.record.source) else {
+            return;
+        };
+        let device = |list: &[(String, String)], chosen: usize| {
+            chosen
+                .checked_sub(1)
+                .and_then(|index| list.get(index))
+                .map(|(id, _)| id.clone())
+        };
+        let options = Options {
+            display: (!source.window).then_some(source.id),
+            window: source.window.then_some(source.id),
+            fps: Some(if self.record.rate == 1 { 60 } else { 30 }),
+            audio: Some(self.record.audio == 1),
+            max_width: None,
+            exclude: vec![std::process::id()],
+            camera: device(&self.record.cameras, self.record.camera),
+            microphone: device(&self.record.microphones, self.record.microphone),
+            countdown: (self.record.countdown == 1).then_some(3),
+        };
+        self.record.open = false;
+        match Recording::start(&Self::take_folder(), &options) {
+            Ok((recording, _)) => {
+                self.recording = Some(recording);
+                studio.notify(&t("start.recordingNow"), false);
+            }
+            Err(error) => {
+                log::error!("capture: the recording did not start: {error}");
+                studio.notify(&tf("start.recordingFailed", &[&error]), true);
+            }
+        }
+    }
+
+    /// Where a take is kept: beside the app's other large state, by the time.
+    fn take_folder() -> PathBuf {
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        let movies = dirs::video_dir()
+            .or_else(|| dirs::home_dir().map(|home| home.join("Movies")))
+            .unwrap_or_else(std::env::temp_dir);
+        movies
+            .join("FinCut")
+            .join("takes")
+            .join(format!("take-{seconds}"))
+    }
+
+    /// A new project under `location` holding `take`, laid out and saved.
+    /// Made through the API, whose `take.import` is the one place a take
+    /// becomes an edit; the window then opens the folder like any other.
+    fn project_of_take(take: &Path, location: &str) -> Result<String, String> {
+        use concat_api::{Api, Request, Response};
+        std::fs::create_dir_all(location)
+            .map_err(|error| format!("could not make {location}: {error}"))?;
+        let name = (1..)
+            .map(|n| {
+                if n == 1 {
+                    "Recording".to_owned()
+                } else {
+                    format!("Recording {n}")
+                }
+            })
+            .find(|name| !Path::new(location).join(name).exists())
+            .unwrap_or_else(|| "Recording".to_owned());
+        let path = Path::new(location)
+            .join(&name)
+            .to_string_lossy()
+            .into_owned();
+        let mut api = Api::new(std::sync::Arc::new(|_| {}))?;
+        let mut ask = |request: Request| match api.dispatch(request) {
+            Response::Result(_) => Ok(()),
+            Response::Error(error) => Err(error.message),
+        };
+        ask(Request::ProjectCreate {
+            location: location.to_owned(),
+            name,
+            video: None,
+        })?;
+        ask(Request::TakeImport {
+            path: path.clone(),
+            take: take.to_string_lossy().into_owned(),
+        })?;
+        ask(Request::ProjectSave {
+            path: path.clone(),
+            name: None,
+        })?;
+        ask(Request::ProjectClose {
+            path: path.clone(),
+            save: false,
+        })?;
+        Ok(path)
+    }
+
     /// The first untitled name with no folder of that name where the sheet
     /// says the project goes. Any folder counts, not only a project: a new
     /// project is not made inside something that is already there.
@@ -558,6 +860,29 @@ impl StartPane {
         let (num, den) = self.rate();
         StartData {
             composing: self.composing,
+            can_record: self.can_record,
+            recording: self.recording.is_some(),
+            record_sheet: self.record.open,
+            record_sources: names(
+                self.record
+                    .sources
+                    .iter()
+                    .map(|source| source.title.clone()),
+            ),
+            record_source: self.record.source as i32,
+            record_cameras: names(
+                std::iter::once(t("record.none"))
+                    .chain(self.record.cameras.iter().map(|(_, name)| name.clone())),
+            ),
+            record_camera: self.record.camera as i32,
+            record_mics: names(
+                std::iter::once(t("record.none"))
+                    .chain(self.record.microphones.iter().map(|(_, name)| name.clone())),
+            ),
+            record_mic: self.record.microphone as i32,
+            record_rate: self.record.rate as i32,
+            record_countdown: self.record.countdown as i32,
+            record_audio: self.record.audio as i32,
             name: self.name.as_str().into(),
             location: self.location.as_str().into(),
             aspect: self.aspect as i32,

@@ -89,6 +89,12 @@ pub fn sources() -> Result<Value, String> {
     run(&["list"], "sources")
 }
 
+/// The cameras and microphones a recording can use, and whether each kind
+/// has been allowed.
+pub fn devices() -> Result<Value, String> {
+    run(&["devices"], "devices")
+}
+
 /// Whether Screen Recording has been given, asking for it when `request`.
 pub fn permissions(request: bool) -> Result<Value, String> {
     if request {
@@ -114,6 +120,12 @@ pub struct Options {
     pub max_width: Option<u32>,
     /// Processes whose windows are left out of the picture: the editor's own.
     pub exclude: Vec<u32>,
+    /// A camera recorded beside the screen, by its id or "default".
+    pub camera: Option<String>,
+    /// A microphone recorded with it, by its id or "default".
+    pub microphone: Option<String>,
+    /// Seconds counted down over the screen before the first frame.
+    pub countdown: Option<u32>,
 }
 
 /// A recording that is running.
@@ -132,15 +144,24 @@ impl Recording {
             .map_err(|error| format!("could not make {}: {error}", folder.display()))?;
         let mut command = Command::new(recorder()?);
         command.arg("record").arg("--out").arg(folder);
-        let mut number = |flag: &str, value: Option<u32>| {
-            if let Some(value) = value {
-                command.arg(flag).arg(value.to_string());
-            }
-        };
-        number("--display", options.display);
-        number("--window", options.window);
-        number("--fps", options.fps);
-        number("--max-width", options.max_width);
+        {
+            let mut number = |flag: &str, value: Option<u32>| {
+                if let Some(value) = value {
+                    command.arg(flag).arg(value.to_string());
+                }
+            };
+            number("--display", options.display);
+            number("--window", options.window);
+            number("--fps", options.fps);
+            number("--max-width", options.max_width);
+            number("--countdown", options.countdown);
+        }
+        if let Some(camera) = &options.camera {
+            command.arg("--camera").arg(camera);
+        }
+        if let Some(microphone) = &options.microphone {
+            command.arg("--mic").arg(microphone);
+        }
         if let Some(audio) = options.audio {
             command.arg("--audio").arg(if audio { "1" } else { "0" });
         }

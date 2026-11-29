@@ -37,21 +37,25 @@ use crate::models;
 
 /// The repository the releases are read from: this fork's, so a build of
 /// the fork is never offered a release of Concat's to put in its place.
-/// The fork's releases are tagged `fincut-…`, which [`Version::parse`]
-/// does not read as a release, so for now none is offered and a new one
-/// is fetched by hand from the releases page.
+/// A release of the fork is the engine's version and a number of its own
+/// after it, `0.2.13.4`, tagged `fincut-0.2.13.4`; see [`Version`].
 pub const REPO: &str = "justynroberts/Concat";
 
 /// The first release with a Version page: the earliest one a person can
 /// come back from, so the earliest one offered.
-pub const FIRST_SWITCHABLE: Version = Version::new(0, 2, 5);
+///
+/// For the fork: the first release that carries a `manifest.json`, which
+/// is what a switch reads the package from.
+pub const FIRST_SWITCHABLE: Version = Version::release(0, 2, 13, 4);
 
 /// GitHub's list of the repository's releases, newest first. A hundred
 /// covers years of releases at this pace.
 const RELEASES_URL: &str =
     "https://api.github.com/repos/justynroberts/Concat/releases?per_page=100";
 
-/// A release's number: `0.2.5`. A tag carries a `v` in front of it.
+/// A release's number: `0.2.5`, or with the fork's own count after the
+/// engine's version, `0.2.13.4`. Concat's tags carry a `v` in front; the
+/// fork's carry `fincut-`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Version {
     /// The first number.
@@ -60,15 +64,24 @@ pub struct Version {
     pub minor: u64,
     /// The third.
     pub patch: u64,
+    /// The fork's release of that engine version; 0 for a version that is
+    /// the engine's alone, and for a build from the tree.
+    pub build: u64,
 }
 
 impl Version {
     /// The version with these three numbers.
     pub const fn new(major: u64, minor: u64, patch: u64) -> Version {
+        Version::release(major, minor, patch, 0)
+    }
+
+    /// The fork's release `build` of the engine version before it.
+    pub const fn release(major: u64, minor: u64, patch: u64, build: u64) -> Version {
         Version {
             major,
             minor,
             patch,
+            build,
         }
     }
 
@@ -77,31 +90,49 @@ impl Version {
     /// release a person is offered.
     pub fn parse(text: &str) -> Option<Version> {
         let text = text.trim();
-        let text = text.strip_prefix('v').unwrap_or(text);
+        let text = text
+            .strip_prefix("fincut-")
+            .or_else(|| text.strip_prefix('v'))
+            .unwrap_or(text);
         let mut parts = text.split('.');
         let major = parts.next()?.parse().ok()?;
         let minor = parts.next()?.parse().ok()?;
         let patch = parts.next()?.parse().ok()?;
+        let build = match parts.next() {
+            Some(build) => build.parse().ok()?,
+            None => 0,
+        };
         if parts.next().is_some() {
             return None;
         }
-        Some(Version::new(major, minor, patch))
+        Some(Version::release(major, minor, patch, build))
     }
 
-    /// The version this binary was built as: the workspace's.
+    /// The version this binary was built as: the workspace's, and the
+    /// release number the release script built it under (`FINCUT_RELEASE`).
+    /// A build from the tree has none, and so sits just under the first
+    /// release of its engine version.
     pub fn current() -> Version {
-        Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Version::new(0, 0, 0))
+        let engine = Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Version::new(0, 0, 0));
+        let build = option_env!("FINCUT_RELEASE")
+            .and_then(|number| number.trim().parse().ok())
+            .unwrap_or(0);
+        Version { build, ..engine }
     }
 
-    /// The release's tag: `v0.2.5`.
+    /// The release's tag: `fincut-0.2.13.4`.
     pub fn tag(self) -> String {
-        format!("v{self}")
+        format!("fincut-{self}")
     }
 }
 
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        if self.build > 0 {
+            write!(f, ".{}", self.build)?;
+        }
+        Ok(())
     }
 }
 
@@ -759,26 +790,47 @@ mod tests {
         assert_eq!(Version::parse("v0.2.5"), Some(Version::new(0, 2, 5)));
         assert_eq!(Version::parse("0.2.5"), Some(Version::new(0, 2, 5)));
         assert_eq!(Version::parse(" v1.0.0 "), Some(Version::new(1, 0, 0)));
-        for not_a_release in ["v0.3.0-beta.1", "nightly", "0.2", "0.2.5.1", "", "v"] {
+        assert_eq!(
+            Version::parse("fincut-0.2.13.4"),
+            Some(Version::release(0, 2, 13, 4))
+        );
+        assert_eq!(
+            Version::parse("0.2.13.4"),
+            Some(Version::release(0, 2, 13, 4))
+        );
+        for not_a_release in [
+            "v0.3.0-beta.1",
+            "nightly",
+            "0.2",
+            "0.2.5.1.9",
+            "",
+            "v",
+            "fincut-",
+        ] {
             assert_eq!(Version::parse(not_a_release), None, "{not_a_release:?}");
         }
         // By number, not by text: ten comes after nine.
         assert!(Version::new(0, 2, 10) > Version::new(0, 2, 9));
         assert!(Version::new(0, 3, 0) > Version::new(0, 2, 99));
         assert!(Version::new(1, 0, 0) > Version::new(0, 9, 9));
+        // The fork's count orders within an engine version, and under the next.
+        assert!(Version::release(0, 2, 13, 5) > Version::release(0, 2, 13, 4));
+        assert!(Version::release(0, 2, 13, 1) > Version::new(0, 2, 13));
+        assert!(Version::new(0, 2, 14) > Version::release(0, 2, 13, 99));
         assert_eq!(Version::new(0, 2, 5).to_string(), "0.2.5");
-        assert_eq!(Version::new(0, 2, 5).tag(), "v0.2.5");
+        assert_eq!(Version::release(0, 2, 13, 4).to_string(), "0.2.13.4");
+        assert_eq!(Version::release(0, 2, 13, 4).tag(), "fincut-0.2.13.4");
         assert!(Version::current() >= Version::new(0, 2, 4));
     }
 
     const RELEASES: &str = r#"[
         {"tag_name": "nightly", "draft": false, "prerelease": true, "published_at": "2026-10-03T01:00:00Z"},
-        {"tag_name": "v0.2.7", "draft": true, "prerelease": false, "published_at": null},
+        {"tag_name": "fincut-0.2.13.7", "draft": true, "prerelease": false, "published_at": null},
         {"tag_name": "v0.3.0-beta.1", "draft": false, "prerelease": true, "published_at": "2026-10-02T12:00:00Z"},
-        {"tag_name": "v0.2.5", "draft": false, "prerelease": false, "published_at": "2026-09-28T09:30:00Z"},
-        {"tag_name": "v0.2.6", "draft": false, "prerelease": false, "published_at": "2026-10-01T17:34:02Z"},
-        {"tag_name": "v0.2.4", "draft": false, "prerelease": false, "published_at": "2026-09-24T17:34:02Z"},
-        {"tag_name": "v0.2.6", "draft": false, "prerelease": false, "published_at": "2026-10-01T17:34:02Z"}
+        {"tag_name": "fincut-0.2.13.5", "draft": false, "prerelease": false, "published_at": "2026-09-28T09:30:00Z"},
+        {"tag_name": "fincut-0.2.13.6", "draft": false, "prerelease": false, "published_at": "2026-10-01T17:34:02Z"},
+        {"tag_name": "fincut-0.2.13.3", "draft": false, "prerelease": false, "published_at": "2026-09-24T17:34:02Z"},
+        {"tag_name": "fincut-0.2.13.6", "draft": false, "prerelease": false, "published_at": "2026-10-01T17:34:02Z"}
     ]"#;
 
     #[test]
@@ -788,8 +840,8 @@ mod tests {
             .iter()
             .map(|release| release.version.to_string())
             .collect();
-        assert_eq!(versions, ["0.2.6", "0.2.5"]);
-        assert_eq!(releases[0].tag, "v0.2.6");
+        assert_eq!(versions, ["0.2.13.6", "0.2.13.5"]);
+        assert_eq!(releases[0].tag, "fincut-0.2.13.6");
         assert_eq!(releases[0].published, "2026-10-01");
         assert_eq!(releases[1].published, "2026-09-28");
         assert!(releases_from_json("[]").expect("reads").is_empty());
@@ -807,12 +859,21 @@ mod tests {
     fn standing_says_where_this_build_sits() {
         let releases = releases_from_json(RELEASES).expect("reads");
         assert_eq!(
-            standing(Version::new(0, 2, 5), &releases),
-            Standing::Behind(Version::new(0, 2, 6))
+            standing(Version::release(0, 2, 13, 5), &releases),
+            Standing::Behind(Version::release(0, 2, 13, 6))
         );
-        assert_eq!(standing(Version::new(0, 2, 6), &releases), Standing::Latest);
-        assert_eq!(standing(Version::new(0, 2, 7), &releases), Standing::Ahead);
-        assert_eq!(standing(Version::new(0, 2, 6), &[]), Standing::NoReleases);
+        assert_eq!(
+            standing(Version::release(0, 2, 13, 6), &releases),
+            Standing::Latest
+        );
+        assert_eq!(
+            standing(Version::release(0, 2, 13, 7), &releases),
+            Standing::Ahead
+        );
+        assert_eq!(
+            standing(Version::release(0, 2, 13, 6), &[]),
+            Standing::NoReleases
+        );
     }
 
     const MANIFEST: &str = r#"{

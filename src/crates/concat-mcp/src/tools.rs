@@ -684,7 +684,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "capture_sources",
             "What can be recorded",
-            "The displays and windows the screen recorder can record, each with the `id` that `capture_start` takes, plus `screenRecording` (whether macOS has allowed it) and `recording` (whether a recording is running now). macOS 14 or later.",
+            "The displays and windows the screen recorder can record, each with the `id` that `capture_start` takes, the `cameras` and `microphones` it can record beside them, plus `screenRecording` (whether macOS has allowed it) and `recording` (whether a recording is running now). macOS 14 or later.",
             "capture.sources",
             Raw,
         )
@@ -692,7 +692,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "capture_start",
             "Start recording the screen",
-            "Starts recording a display (`display`, an id from `capture_sources`; the main one by default) or one window (`window`) into a take, and returns at once with the take's folder. The picture has no pointer in it: the pointer's path and every click are recorded beside it, which is what `take_import` builds the zooms and the redrawn pointer from. It records until `capture_stop`. `fps` is 60 by default, `audio` (the system's sound) is on by default, `maxWidth` caps the picture's width in pixels. The editor's own windows are left out. The first time, macOS asks the person for Screen Recording and this fails until they allow it.",
+            "Starts recording a display (`display`, an id from `capture_sources`; the main one by default) or one window (`window`) into a take, and returns at once with the take's folder. The picture has no pointer in it: the pointer's path and every click are recorded beside it, which is what `take_import` builds the zooms and the redrawn pointer from. It records until `capture_stop`. `fps` is 60 by default, `audio` (the system's sound) is on by default, `maxWidth` caps the picture's width in pixels. `camera` and `microphone` (ids from `capture_sources`, or \"default\") record a camera and a voice beside the screen, and `countdown` counts that many seconds down over the screen first. The editor's own windows are left out. The first time, macOS asks the person for Screen Recording and this fails until they allow it.",
             "capture.start",
             Raw,
         ),
@@ -1235,7 +1235,7 @@ mod tests {
             ("capture_sources", json!({})),
             (
                 "capture_start",
-                json!({ "display": 1, "fps": 30, "audio": false, "maxWidth": 1920 }),
+                json!({ "display": 1, "fps": 30, "audio": false, "maxWidth": 1920, "camera": "default", "microphone": "default", "countdown": 3 }),
             ),
             ("capture_stop", json!({})),
             (

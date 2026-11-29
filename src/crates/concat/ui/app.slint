@@ -10,6 +10,7 @@
 // embeds the same five so a title is set in the face the interface is.
 // Licensed under the SIL Open Font License; see LICENSE-HankenGrotesk.txt.
 import { I18n } from "i18n.slint";
+import { Aurora } from "theme/aurora.slint";
 import "../../concat-text/fonts/HankenGrotesk-Regular.ttf";
 import "../../concat-text/fonts/HankenGrotesk-Medium.ttf";
 import "../../concat-text/fonts/HankenGrotesk-SemiBold.ttf";
@@ -61,6 +62,7 @@ import { PaneKind, Panes } from "workspace/pane-switcher.slint";
 import {
     ChipOption,
     NewProjectDialog,
+    RecordDialog,
     RecentProjectData,
     StartData,
     StartScreen,
@@ -206,6 +208,20 @@ export component App inherits Window {
     // and keeps the platform's bar above the phone's screen; see platform.rs.
     no-frame: root.own-window-buttons && !root.phone;
     background: Theme.page;
+
+    // The lights the glass sits over: drifting on the launch screen, still
+    // and fainter behind the editor.
+    Aurora {
+        dark: Theme.dark;
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        alive: root.on-start;
+        strength: root.on-start ? 1.0 : 0.6;
+        animate strength { duration: 600ms; easing: ease-in-out; }
+    }
+
     default-font-family: Theme.font;
     default-font-size: Theme.fs;
     // One line rather than a weight on every Text: everything inherits the
@@ -283,6 +299,10 @@ export component App inherits Window {
     callback start-open();
     /// Make a project of a CapCut draft (#477).
     callback start-import-capcut();
+    callback start-record();
+    callback start-record-choose(what: string, index: int);
+    callback start-record-go();
+    callback start-record-cancel();
     callback start-open-recent(path: string);
     callback start-forget-recent(path: string);
     callback start-reveal-recent(path: string);
@@ -770,7 +790,10 @@ export component App inherits Window {
                 phone: root.phone;
                 version: root.app-version;
                 capcut: root.capcut;
+                can-record: root.start.can-record;
+                recording: root.start.recording;
 
+                record => { root.start-record(); }
                 compose => { root.start-compose(); }
                 open => { root.start-open(); }
                 import-capcut => { root.start-import-capcut(); }
@@ -910,6 +933,18 @@ export component App inherits Window {
     // sheet the launch screen can put up, and never at the same time — the
     // scrim keeps the rail from being pressed — so the order between the two
     // decides nothing and this one reads first because it comes first.
+    RecordDialog {
+        x: 0;
+        y: root.sheets-top;
+        width: root.width;
+        height: root.height - root.sheets-top;
+        data: root.start;
+
+        closed => { root.start-record-cancel(); }
+        choose(what, index) => { root.start-record-choose(what, index); }
+        start => { root.start-record-go(); }
+    }
+
     NewProjectDialog {
         fill: root.sheets-fill;
         inset-top: root.safe-area-insets.top;

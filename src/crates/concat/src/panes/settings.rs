@@ -122,6 +122,9 @@ pub enum SettingsMsg {
     },
     /// The Version page asks GitHub for the releases.
     CheckUpdates,
+    /// The look for a newer release that every launch makes: as
+    /// [`SettingsMsg::CheckUpdates`], and a newer release is announced.
+    CheckUpdatesAtLaunch,
     /// The releases, newest first, or why they could not be had.
     UpdatesFetched(Result<Vec<Release>, String>),
     /// A release picked from the Version page's list.
@@ -297,6 +300,9 @@ pub struct SettingsPane {
     /// What the Version page says under the version: looking, up to date,
     /// a newer release, or why it could not look.
     pub update_status: String,
+    /// The check that is running was the launch's: a newer release is
+    /// announced when it comes back.
+    pub announce: bool,
     /// GitHub has been asked and has not answered yet.
     pub checking: bool,
     /// GitHub has answered this run: the page asks once when it is opened,
@@ -634,12 +640,29 @@ impl SettingsPane {
                 self.refresh(studio);
             }
             SettingsMsg::CheckUpdates => self.check_updates(),
+            SettingsMsg::CheckUpdatesAtLaunch => {
+                self.announce = true;
+                self.check_updates();
+            }
             SettingsMsg::UpdatesFetched(result) => {
                 self.checking = false;
+                let announce = std::mem::take(&mut self.announce);
                 match result {
                     Ok(releases) => {
                         self.checked = true;
                         let current = Version::current();
+                        if announce
+                            && let Standing::Behind(newer) = updates::standing(current, &releases)
+                        {
+                            studio.notify(
+                                &format!(
+                                    "{} {}",
+                                    tf("settings.updateAvailable", &[&newer, &current]),
+                                    t("settings.updateHowTo")
+                                ),
+                                false,
+                            );
+                        }
                         self.update_status = match updates::standing(current, &releases) {
                             Standing::Latest => tf("settings.upToDate", &[&current]),
                             Standing::Behind(newer) => {

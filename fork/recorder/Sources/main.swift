@@ -6,10 +6,13 @@
 //
 //   fincut-recorder list
 //   fincut-recorder permissions [--request]
+//   fincut-recorder devices
 //   fincut-recorder focus --window <id>
 //   fincut-recorder record --out <dir> [--display <id> | --window <id>]
 //                          [--fps 60] [--cursor 0] [--audio 1] [--keys 0]
 //                          [--max-width 3840] [--exclude-pids 1,2]
+//                          [--camera <id|default>] [--mic <id|default>]
+//                          [--countdown 3]
 //
 // Speaks JSON on stdout, one object per line. `record` runs until it reads
 // "stop" on stdin or receives SIGINT/SIGTERM, then finalises the movie and
@@ -24,8 +27,11 @@ let command = args.positional.first ?? "help"
 
 // A CLI that uses AppKit still needs an initialised NSApplication for global
 // event monitors and NSCursor to work. `.prohibited` keeps it off the Dock.
+//
+// Except with a countdown: a process that cannot come forward cannot put a
+// window up, and the countdown is one. An accessory has no Dock icon either.
 let app = NSApplication.shared
-app.setActivationPolicy(.prohibited)
+app.setActivationPolicy(command == "record" && (args.int("countdown") ?? 0) > 0 ? .accessory : .prohibited)
 
 /// One-shot commands talk to `replayd`, which can wedge. A process that hangs
 /// there keeps a capture connection open and poisons every later attempt to
@@ -46,6 +52,9 @@ case "list":
     startWatchdog(seconds: 8, label: "list")
     Task { await SourceLister.run() }
     RunLoop.main.run()
+
+case "devices":
+    DeviceLister.run()
 
 case "focus":
     startWatchdog(seconds: 8, label: "focus")
@@ -80,12 +89,25 @@ case "record":
 
     let session = CaptureSession(options: options)
 
+    // A camera, a microphone, or both, into a movie of their own beside the
+    // screen's. Ended first, so its file is whole before the take is.
+    var camera: CameraRecorder?
+    var stopping = false
+    func stopAll() {
+        guard !stopping else { return }
+        stopping = true
+        Task {
+            await camera?.stop()
+            await session.finish()
+        }
+    }
+
     // Signals are delivered on a dispatch source rather than a C handler so we
     // can run the async teardown that flushes the movie header.
     for sig in [SIGINT, SIGTERM] {
         signal(sig, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-        source.setEventHandler { Task { await session.finish() } }
+        source.setEventHandler { stopAll() }
         source.resume()
         signalSources.append(source)
     }
@@ -95,20 +117,30 @@ case "record":
     DispatchQueue.global(qos: .utility).async {
         while let line = readLine(strippingNewline: true) {
             if line == "stop" || line == "quit" {
-                Task { await session.finish() }
+                DispatchQueue.main.async { stopAll() }
                 return
             }
         }
-        Task { await session.finish() }
+        DispatchQueue.main.async { stopAll() }
     }
+    StopKey.install { DispatchQueue.main.async { stopAll() } }
 
-    Task { await session.start() }
+    Countdown.run(seconds: args.int("countdown") ?? 0, displayID: options.displayID) {
+        if args.string("camera") != nil || args.string("mic") != nil {
+            let recorder = CameraRecorder(dir: outputDir)
+            try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
+            if recorder.start(camera: args.string("camera"), microphone: args.string("mic")) {
+                camera = recorder
+            }
+        }
+        Task { await session.start() }
+    }
     RunLoop.main.run()
 
 default:
     emit([
         "event": "help",
-        "commands": ["list", "permissions", "focus", "record"],
+        "commands": ["list", "devices", "permissions", "focus", "record"],
         "usage": "fincut-recorder record --out <dir> [--display <id>|--window <id>] [--fps 60] [--cursor 0] [--audio 1] [--keys 0]",
     ])
     exit(command == "help" ? 0 : 1)

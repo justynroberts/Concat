@@ -3,7 +3,7 @@
 
 import { I18n } from "i18n.slint";
 import { Theme } from "theme/theme.slint";
-import { CopyChip, Modal } from "primitives/modal.slint";
+import { Button, CopyChip, Modal } from "primitives/modal.slint";
 import { FocusRing } from "primitives/focus-ring.slint";
 import { Glyph, Icon } from "icons.slint";
 import { ThinScrollbar } from "primitives/scrollbar.slint";
@@ -113,6 +113,27 @@ export struct StartData {
     /// opens, so a create that fails leaves the form and its notice where
     /// they were.
     composing: bool,
+    /// This build can record the screen: the recorder is beside the app.
+    can-record: bool,
+    /// A recording is running; the Record button is its Stop.
+    recording: bool,
+    /// The sheet a recording is set up on is showing.
+    record-sheet: bool,
+    /// What can be recorded - the displays, then the windows - and which.
+    record-sources: [string],
+    record-source: int,
+    /// The cameras, after "None", and which.
+    record-cameras: [string],
+    record-camera: int,
+    /// The microphones, after "None", and which.
+    record-mics: [string],
+    record-mic: int,
+    /// 0 is 30 frames a second, 1 is 60.
+    record-rate: int,
+    /// 0 is none, 1 is three seconds counted down over the screen.
+    record-countdown: int,
+    /// 0 is off, 1 records the system's sound.
+    record-audio: int,
     name: string,
     location: string,
     /// Index into `aspects`; the ratio behind it is Rust's.
@@ -1773,10 +1794,14 @@ component WideHome inherits Rectangle {
     in property <string> version;
     /// CapCut has drafts on this machine, which can come in as projects.
     in property <bool> capcut;
+    in property <bool> can-record;
+    in property <bool> recording;
 
     callback compose();
     callback open();
     callback import-capcut();
+    /// Start recording the screen, or stop the recording that is running.
+    callback record();
     callback open-recent(path: string);
     callback forget-recent(path: string);
     callback reveal-recent(path: string);
@@ -1805,8 +1830,15 @@ component WideHome inherits Rectangle {
         height: root.panel-h;
         border-radius: 18px;
         background: Theme.launch-panel;
+        border-width: 1px;
+        border-color: Theme.edge;
+        // Arrives: up a little and out of nothing, once, as the page shows.
+        property <bool> arrived;
+        init => { self.arrived = true; }
+        opacity: self.arrived ? 1 : 0;
+        animate opacity { duration: 480ms; easing: ease-out; }
 
-        property <int> verbs: root.capcut ? 3 : 2;
+        property <int> verbs: 2 + (root.capcut ? 1 : 0) + (root.can-record ? 1 : 0);
         property <length> verbs-h: self.verbs * 44px + (self.verbs - 1) * 8px;
         property <length> links-h: Links.desk.length * 34px;
         property <length> news-h: 156px;
@@ -1860,6 +1892,13 @@ component WideHome inherits Rectangle {
                 title: I18n.t("start.importCapcut");
                 enabled: !root.busy;
                 clicked => { root.import-capcut(); }
+            }
+
+            if root.can-record: SideButton {
+                glyph: root.recording ? Glyph.stop : Glyph.full-screen;
+                title: root.recording ? I18n.t("start.stopRecording") : I18n.t("start.recordScreen");
+                enabled: !root.busy;
+                clicked => { root.record(); }
             }
 
             Rectangle { vertical-stretch: 1; }
@@ -2229,7 +2268,11 @@ export component StartScreen inherits Rectangle {
     in property <bool> phone;
     /// CapCut has drafts on this machine.
     in property <bool> capcut;
+    in property <bool> can-record;
+    in property <bool> recording;
 
+    /// Start recording the screen, or stop the recording that is running.
+    callback record();
     /// Put up the sheet a new project is described on.
     callback compose();
     /// Open a project that already exists, picked from disk.
@@ -2247,7 +2290,8 @@ export component StartScreen inherits Rectangle {
 
     property <bool> narrow: root.phone || root.width < 680px;
 
-    background: Theme.launch-page;
+    // The window's ground and its lights are the page.
+    background: transparent;
     clip: true;
 
     if !root.narrow: WideHome {
@@ -2260,6 +2304,9 @@ export component StartScreen inherits Rectangle {
         busy: root.busy;
         version: root.version;
         capcut: root.capcut;
+        can-record: root.can-record;
+        recording: root.recording;
+        record => { root.record(); }
         compose => { root.compose(); }
         open => { root.open(); }
         import-capcut => { root.import-capcut(); }
@@ -2303,6 +2350,131 @@ export component StartScreen inherits Rectangle {
 // screen's clothes; it is held here with them for that reason. The window
 // root places it with the other sheets, since a sheet has to be declared
 // where it is drawn, and it is drawn over everything.
+// One line of the recording sheet: what is chosen, and the choice.
+component RecordRow inherits HorizontalLayout {
+    in property <string> label;
+    spacing: 16px;
+    height: 34px;
+
+    Text {
+        width: 120px;
+        text: root.label;
+        color: Theme.fg-muted;
+        font-size: Theme.fs-lg;
+        vertical-alignment: center;
+    }
+
+    @children
+}
+
+// What to record, and how: the sheet Record screen puts up. The lists are
+// the recorder's, read as the sheet opens; every choice goes back to Rust
+// as a name and an index, and Start begins the countdown.
+export component RecordDialog inherits Modal {
+    in property <StartData> data;
+
+    /// One choice changed: "source", "camera", "mic", "rate", "countdown"
+    /// or "audio", and the index chosen.
+    callback choose(what: string, index: int);
+    callback start();
+
+    open: root.data.record-sheet;
+    title: I18n.t("start.recordScreen");
+    glyph: Glyph.full-screen;
+    surface-width: Math.min(560px, root.width - 32px);
+
+    VerticalLayout {
+        padding-left: 26px;
+        padding-right: 26px;
+        padding-top: 14px;
+        padding-bottom: 22px;
+        spacing: 12px;
+
+        Text {
+            text: I18n.t("record.note");
+            color: Theme.fg-muted;
+            font-size: Theme.fs;
+            wrap: word-wrap;
+        }
+
+        Rectangle { height: 2px; }
+
+        RecordRow {
+            label: I18n.t("record.source");
+            Select {
+                horizontal-stretch: 1;
+                options: root.data.record-sources;
+                current: root.data.record-source;
+                changed(index) => { root.choose("source", index); }
+            }
+        }
+
+        RecordRow {
+            label: I18n.t("record.camera");
+            Select {
+                horizontal-stretch: 1;
+                options: root.data.record-cameras;
+                current: root.data.record-camera;
+                changed(index) => { root.choose("camera", index); }
+            }
+        }
+
+        RecordRow {
+            label: I18n.t("record.microphone");
+            Select {
+                horizontal-stretch: 1;
+                options: root.data.record-mics;
+                current: root.data.record-mic;
+                changed(index) => { root.choose("mic", index); }
+            }
+        }
+
+        RecordRow {
+            label: I18n.t("record.rate");
+            SegmentedControl {
+                options: ["30 fps", "60 fps"];
+                current: root.data.record-rate;
+                changed(index) => { root.choose("rate", index); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+
+        RecordRow {
+            label: I18n.t("record.countdown");
+            SegmentedControl {
+                options: [I18n.t("record.off"), I18n.t("record.threeSeconds")];
+                current: root.data.record-countdown;
+                changed(index) => { root.choose("countdown", index); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+
+        RecordRow {
+            label: I18n.t("record.systemAudio");
+            SegmentedControl {
+                options: [I18n.t("record.off"), I18n.t("record.on")];
+                current: root.data.record-audio;
+                changed(index) => { root.choose("audio", index); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+
+        Rectangle { height: 4px; }
+
+        HorizontalLayout {
+            alignment: end;
+            Button {
+                label: I18n.t("record.start");
+                glyph: Glyph.full-screen;
+                primary: true;
+                large: true;
+                enabled: root.data.record-sources.length > 0;
+                clicked => { root.start(); }
+            }
+        }
+    }
+}
+
 export component NewProjectDialog inherits Modal {
     in property <StartData> data;
     /// The three ladders. The numbers behind each index are Rust's, so

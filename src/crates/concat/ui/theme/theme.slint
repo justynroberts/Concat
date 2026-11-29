@@ -166,6 +166,13 @@ export global Theme {
 
     // ── surfaces ─────────────────────────────────────────────────────────
     out property <color> panel: dark ? Dark.panel : Light.panel;
+    /// A dialog's surface: all but solid, since it sits over busy content.
+    out property <color> sheet: dark ? Dark.sheet : Light.sheet;
+    /// A pane's outline: on glass, a hairline of light that is brighter at
+    /// the top, as an edge catches it.
+    out property <brush> edge: dark
+        ? @linear-gradient(180deg, #ffffff42 0%, #ffffff12 45%, #ffffff0a 100%)
+        : @linear-gradient(180deg, #ffffffff 0%, #ffffffa6 45%, #ffffff59 100%);
     out property <color> raised: dark ? Dark.raised : Light.raised;
     out property <color> well: dark ? Dark.well : Light.well;
     out property <color> field: dark ? Dark.field : Light.field;

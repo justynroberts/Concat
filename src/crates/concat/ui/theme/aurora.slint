@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Justyn Roberts
+
+// The light behind the glass.
+//
+// FinCut's panes are translucent (see the surfaces in dark.slint), and
+// glass with nothing behind it is only grey. This is what is behind it:
+// four soft lights in the app's own colours on the window's ground, large
+// and faint enough to read as a tint, not a picture. Slint cannot blur
+// what a pane sits over, so the softness is in the lights themselves -
+// each a radial fade to nothing - and the panes only tint what shows
+// through.
+//
+// On the launch screen the lights drift, slowly, each on its own period
+// so the arrangement never quite repeats. In the editor they are still:
+// a window redraws whole when anything in it moves, and a ground that
+// never rests would spend the machine on nothing while a cut is being
+// made. `strength` lets the editor have them fainter than the launch
+// screen, where there is nothing else to look at.
+
+component Light inherits Rectangle {
+    in property <color> tint;
+    border-radius: self.width / 2;
+    background: @radial-gradient(circle, root.tint 0%, root.tint.with-alpha(root.tint.alpha / 255 * 0.45) 38%, root.tint.with-alpha(0) 72%);
+}
+
+export component Aurora inherits Rectangle {
+    /// Whether the lights drift. Off, they hold where they are.
+    in property <bool> alive;
+    /// How much of them shows, 0 to 1.
+    in property <float> strength: 1;
+    /// Which palette they light: on a pale ground they have to be fuller
+    /// to show at all.
+    in property <bool> dark: true;
+
+    // One lap of each light, as a phase from 0 to 1 that eases there and
+    // back. Different periods, so the four never line up twice.
+    property <float> a: root.alive ? 1 : 0;
+    property <float> b: root.alive ? 1 : 0;
+    property <float> c: root.alive ? 1 : 0;
+    animate a { duration: 23s; easing: ease-in-out; iteration-count: -1; direction: alternate; }
+    animate b { duration: 31s; easing: ease-in-out; iteration-count: -1; direction: alternate; }
+    animate c { duration: 41s; easing: ease-in-out; iteration-count: -1; direction: alternate; }
+
+    property <length> unit: max(self.width, self.height);
+
+    clip: true;
+    background: transparent;
+    opacity: root.strength;
+
+    // amber, up and to the left
+    Light {
+        tint: root.dark ? #ffb34052 : #ffb3408c;
+        width: root.unit * 0.95;
+        height: self.width;
+        x: -root.unit * 0.32 + root.a * root.unit * 0.10;
+        y: -root.unit * 0.42 + root.b * root.unit * 0.06;
+    }
+    // cyan, low on the right
+    Light {
+        tint: root.dark ? #3ad3e63d : #3ad3e680;
+        width: root.unit * 0.85;
+        height: self.width;
+        x: root.width - root.unit * 0.50 - root.b * root.unit * 0.09;
+        y: root.height - root.unit * 0.46 + root.c * root.unit * 0.05;
+    }
+    // violet, across the middle
+    Light {
+        tint: root.dark ? #7c5cff38 : #7c5cff59;
+        width: root.unit * 0.80;
+        height: self.width;
+        x: root.width * 0.38 - root.unit * 0.40 + root.c * root.unit * 0.12;
+        y: root.height * 0.55 - root.unit * 0.40 - root.a * root.unit * 0.07;
+    }
+    // rose, a touch at the top right
+    Light {
+        tint: root.dark ? #ff5a8a26 : #ff5a8a52;
+        width: root.unit * 0.55;
+        height: self.width;
+        x: root.width - root.unit * 0.30 - root.a * root.unit * 0.05;
+        y: -root.unit * 0.30 + root.c * root.unit * 0.05;
+    }
+}

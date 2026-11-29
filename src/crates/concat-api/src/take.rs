@@ -57,6 +57,17 @@ impl Api {
             );
             fields.insert("recording".to_owned(), json!(self.recording.is_some()));
         }
+        // And what can be recorded beside it.
+        if let (Some(fields), Ok(devices)) = (sources.as_object_mut(), capture::devices()) {
+            for name in [
+                "cameras",
+                "microphones",
+                "cameraAllowed",
+                "microphoneAllowed",
+            ] {
+                fields.insert(name.to_owned(), devices[name].clone());
+            }
+        }
         Ok(sources)
     }
 
@@ -211,6 +222,65 @@ impl Api {
         let mut last = moved;
         for batch in keys.chunks(KEYS_AN_EDIT) {
             last = self.apply(path, command(json!({ "op": "batch", "commands": batch }))?)?;
+        }
+
+        // The camera, when one was recorded: a round picture in the corner,
+        // from the instant its first sample was. A microphone alone is the
+        // same file with no picture, and lands as sound.
+        let camera = folder.join("camera.mov");
+        if camera.is_file() {
+            let read = |file: &str| {
+                std::fs::read_to_string(folder.join(file))
+                    .ok()
+                    .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                    .unwrap_or(Value::Null)
+            };
+            let (about, meta) = (read("camera.json"), read("meta.json"));
+            let offset = match (about["startHost"].as_f64(), meta["firstFrameHost"].as_f64()) {
+                (Some(began), Some(first)) => (began - first).max(0.0),
+                _ => 0.0,
+            };
+            let media = Self::made(&self.import(path, &camera.to_string_lossy())?, "camera")?;
+            let clip = Self::made(
+                &self.apply(
+                    path,
+                    command(
+                        json!({ "op": "addClipAtFirstFree", "mediaId": media, "start": offset }),
+                    )?,
+                )?,
+                "camera clip",
+            )?;
+            if about["video"].as_bool().unwrap_or(false) {
+                // Over the screen, whatever lane was free.
+                self.apply(
+                    path,
+                    command(json!({
+                        "op": "moveClipsToNewTrack",
+                        "moves": [{ "clipId": clip, "start": offset }],
+                    }))?,
+                )?;
+                last = self.apply(
+                    path,
+                    command(json!({ "op": "batch", "commands": [
+                        { "op": "setClipTransform", "clipId": clip, "scale": 0.3, "offsetX": -0.39, "offsetY": 0.32 },
+                        { "op": "updateClip", "clipId": clip, "patch": { "name": "Camera" } },
+                    ] }))?,
+                )?;
+                // Round, if the mask is taken; a rectangle in the corner is
+                // still a camera in the corner.
+                let round = command(
+                    json!({ "op": "updateClip", "clipId": clip, "patch": { "masks": [{
+                    "source": { "kind": "shape", "shape": "circle", "width": 1.0, "height": 1.0, "roundness": 0.0 },
+                    "mode": "add", "x": 0.0, "y": 0.0, "rotation": 0.0, "scale": 1.0,
+                    "feather": 0.0, "expand": 0.0, "opacity": 1.0, "invert": false,
+                }] } }),
+                );
+                if let Ok(round) = round
+                    && let Ok(view) = self.apply(path, round)
+                {
+                    last = view;
+                }
+            }
         }
 
         // A ring at each click, where the click lands in the frame then.

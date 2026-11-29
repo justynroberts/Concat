@@ -163,7 +163,7 @@ export component TitleBar inherits Rectangle {
     height: 32px;
     // The window's ground, not a panel's: the strip is the frame the panes
     // float in, and it reads as one with the gutters between them.
-    background: root.deep ? Theme.launch-page : Theme.page;
+    background: transparent;
 
     property <bool> drag-armed: false;
     property <length> press-x: 0px;

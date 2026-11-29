@@ -444,7 +444,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     let phone = platform::phone();
     app.set_phone(phone);
     // The launch screen's version line.
-    app.set_app_version(env!("CARGO_PKG_VERSION").into());
+    app.set_app_version(
+        concat_host::updates::Version::current()
+            .to_string()
+            .as_str()
+            .into(),
+    );
     app.set_capcut(concat_host::capcut::drafts_folder().is_some());
 
     // The user's own packages - imported looks, and any effect folder they
@@ -969,6 +974,21 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     app.on_start_import_capcut(on_window!(|state| {
         state.handle(Msg::Start(StartMsg::ImportCapcut));
+    }));
+    app.on_start_record(on_window!(|state| {
+        state.handle(Msg::Start(StartMsg::Record));
+    }));
+    app.on_start_record_choose(on_window!(|state, what: SharedString, index: i32| {
+        state.handle(Msg::Start(StartMsg::RecordChoose(
+            what.to_string(),
+            index.max(0) as usize,
+        )));
+    }));
+    app.on_start_record_go(on_window!(|state| {
+        state.handle(Msg::Start(StartMsg::RecordGo));
+    }));
+    app.on_start_record_cancel(on_window!(|state| {
+        state.handle(Msg::Start(StartMsg::RecordCancel));
     }));
     app.on_start_open_recent(on_window!(|state, path: SharedString| {
         state.handle(Msg::Start(StartMsg::OpenRecent(path.to_string())));
@@ -2464,6 +2484,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_settings_check_updates(on_window!(|state| {
         state.handle(Msg::Settings(SettingsMsg::CheckUpdates));
     }));
+    // A look for a newer release once the window has settled: said in a
+    // toast when there is one, and silent otherwise.
+    let look = on_window!(|state| {
+        state.handle(Msg::Settings(SettingsMsg::CheckUpdatesAtLaunch));
+    });
+    slint::Timer::single_shot(std::time::Duration::from_secs(6), move || look());
     app.on_settings_version_chosen(on_window!(|state, index: i32| {
         state.handle(Msg::Settings(SettingsMsg::VersionChosen(index)));
     }));

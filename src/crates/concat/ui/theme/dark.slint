@@ -79,12 +79,21 @@ export global Dark {
     // separating a pane from the ground; without one the value step has to do
     // all of it, and a darker ladder leaves the panes reading as holes in the
     // window rather than as surfaces on it.
-    out property <color> panel: #212123;
-    out property <color> raised: #2b2b2e;
-    out property <color> well: #19191b;
-    out property <color> field: #323235;
-    out property <color> field-hover: #3b3b3e;
-    out property <color> field-active: #46464a;
+    //
+    // FinCut: glass. The ladder is white at a few percent over the lights
+    // on the ground (aurora.slint), not a run of flat greys, so the ground
+    // tints every pane and each step is still told from the one under it.
+    // `well` goes the other way, a shade laid over the glass. `raised` is
+    // spent where something floats over content - a menu, a tooltip - and
+    // Slint cannot blur what is behind it, so it stays all but solid, as
+    // `sheet` does for a dialog. See fork/DESIGN.md.
+    out property <color> panel: #ffffff0f;
+    out property <color> raised: #25252cf2;
+    out property <color> well: #00000047;
+    out property <color> field: #ffffff17;
+    out property <color> field-hover: #ffffff21;
+    out property <color> field-active: #ffffff2e;
+    out property <color> sheet: #1b1b21f5;
 
     // the launch screen's own ladder — a deeper cut of the one above
     //
@@ -100,12 +109,12 @@ export global Dark {
     // reads: `launch-well` is sunken under the card, `launch-raised` is the
     // lift a hover gives, `launch-field` is a chip that is the answer. Only
     // the whole ladder has moved down.
-    out property <color> launch-page: #0e0e10;
-    out property <color> launch-panel: #161619;
-    out property <color> launch-well: #101013;
-    out property <color> launch-raised: #1e1e22;
-    out property <color> launch-field: #26262b;
-    out property <color> launch-field-active: #313138;
+    out property <color> launch-page: #07070a;
+    out property <color> launch-panel: #ffffff0d;
+    out property <color> launch-well: #0000004d;
+    out property <color> launch-raised: #ffffff17;
+    out property <color> launch-field: #ffffff1c;
+    out property <color> launch-field-active: #ffffff2b;
 
     // hairlines — white-alpha, so they hold on panel, well, and ground alike.
     out property <color> line: #ffffff1a;         // rgb(255 255 255 / 0.1)
@@ -329,6 +338,6 @@ export global Dark {
 
     // window ground the panes float on — a shade under the darkest panel so
     // the gutters read as gaps and not as seams
-    out property <color> page: #151517;
+    out property <color> page: #0a0a0e;
     out property <color> page-fg-muted: #a1a1a6;
 }

@@ -55,7 +55,9 @@ say "build"
 ffmpeg="$root/src/vendor/ffmpeg/macos"
 [ -f "$ffmpeg/lib/libavcodec.dylib" ] || src/scripts/ffmpeg-macos.sh
 export FFMPEG_DIR="$ffmpeg" PKG_CONFIG_PATH="$ffmpeg/lib/pkgconfig"
-(cd src && cargo build --profile app -p concat)
+# The release number is built in: it is how the app knows which release it
+# is, and so whether a newer one is out (concat-host's updates.rs).
+(cd src && FINCUT_RELEASE="$release" cargo build --profile app -p concat)
 
 # ── Bundle ───────────────────────────────────────────────────────────────
 say "bundle"
@@ -91,7 +93,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.video</string>
   <key>NSHumanReadableCopyright</key><string>A remix of Concat. AGPL-3.0-or-later. See THIRD_PARTY_NOTICES.md.</string>
-  <key>NSMicrophoneUsageDescription</key><string>$NAME records voiceovers from your microphone.</string>
+  <key>NSMicrophoneUsageDescription</key><string>$NAME records voiceovers and narration from your microphone.</string>
+  <key>NSCameraUsageDescription</key><string>$NAME records your camera beside the screen when you choose one.</string>
 </dict>
 </plist>
 PLIST
@@ -110,11 +113,11 @@ entitlements="$out/entitlements.plist"
 cat > "$entitlements" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>com.apple.security.device.audio-input</key><true/></dict></plist>
+<plist version="1.0"><dict><key>com.apple.security.device.audio-input</key><true/><key>com.apple.security.device.camera</key><true/></dict></plist>
 PLIST
 find "$app/Contents/Frameworks" -name '*.dylib' -exec \
   codesign --force --options runtime --timestamp -s "$identity" {} \;
-codesign --force --options runtime --timestamp -s "$identity" "$app/Contents/MacOS/fincut-recorder"
+codesign --force --options runtime --timestamp --entitlements "$entitlements" -s "$identity" "$app/Contents/MacOS/fincut-recorder"
 codesign --force --options runtime --timestamp --entitlements "$entitlements" -s "$identity" "$app/Contents/MacOS/concat"
 codesign --force --options runtime --timestamp --entitlements "$entitlements" -s "$identity" "$app"
 codesign --verify --deep --strict "$app"
@@ -168,6 +171,29 @@ hdiutil detach "$mnt" >/dev/null
 grep -q 'source=Notarized Developer ID' "$out/spctl-app.txt" || die "the app is not Notarized Developer ID"
 shasum -a 256 "$dmg" | tee "$dmg.sha256"
 
+# What the app's updater reads: this release's package for this machine,
+# its size and its digest, checked before anything is put in place.
+manifest="$out/manifest.json"
+cat > "$manifest" <<MANIFEST
+{
+  "schema": 2,
+  "version": "$version",
+  "tag": "$tag",
+  "binaries": {
+    "macos": {
+      "$arch": {
+        "dmg": {
+          "file": "$(basename "$dmg")",
+          "url": "https://github.com/$REPO/releases/download/$tag/$(basename "$dmg")",
+          "bytes": $(stat -f %z "$dmg"),
+          "sha256": "$(shasum -a 256 "$dmg" | cut -d' ' -f1)"
+        }
+      }
+    }
+  }
+}
+MANIFEST
+
 if [ "$dry" = 1 ]; then
   say "dry run: $dmg is verified; nothing tagged or published"
   exit 0
@@ -187,6 +213,7 @@ $NAME is a remix of [Concat](https://github.com/jub0t/Concat) $engine, the open-
 
 - The built-in MCP server covers the whole API: transcription, text-to-speech, speech-model downloads, reverse, freeze frame, replace media, saving templates, a video contact sheet and a sound outline, plus \`job_status\` and \`job_wait\` for any job. See \`docs/MCP.md\`.
 - The macOS build is signed with a Developer ID and notarised, so it opens without a Gatekeeper warning.
+- It updates itself from this repository: it looks for a newer release at launch and says when there is one, and Settings, then Version, downloads it, checks its digest and puts it in place.
 - It is FinCut throughout: its own name in the window and its messages, its own icon, its own settings folder (\`~/Library/Application Support/$BUNDLE_ID\`), and it reads this repository's releases, not Concat's.
 - It records the screen. A take is the picture with no pointer in it and the pointer's path beside it, and it lands on the timeline already edited: a zoom shot wherever you clicked, scrolled or came to rest, the pointer redrawn and smoothed, a ring at each click, all as ordinary clips and keyframes. From an agent: \`capture_sources\`, \`capture_start\`, \`capture_stop\`, \`take_import\`. macOS 14 or later, and macOS asks for Screen Recording the first time.
 - \`fork/video/\` has scripts that drive it over MCP: an incident recap video from a PagerDuty incident id, built on a template you can restyle in the window, and a promo laid out by hand.
@@ -199,4 +226,4 @@ To use it from an AI agent: \`claude mcp add fincut -- /Applications/$NAME.app/C
 
 Licence: AGPL-3.0-or-later. Source for this build is this repository at tag \`$tag\`.
 NOTES
-gh release create "$tag" "$dmg" "$dmg.sha256" --repo "$REPO" --title "$NAME $version" --notes-file "$notes"
+gh release create "$tag" "$dmg" "$dmg.sha256" "$manifest" --repo "$REPO" --title "$NAME $version" --notes-file "$notes"

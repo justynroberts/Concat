@@ -634,6 +634,9 @@ impl Api {
                 fps,
                 audio,
                 max_width,
+                camera,
+                microphone,
+                countdown,
             } => Ok(Reply::Capture(self.capture_start(
                 output,
                 concat_host::capture::Options {
@@ -643,6 +646,9 @@ impl Api {
                     audio,
                     max_width,
                     exclude: vec![std::process::id()],
+                    camera,
+                    microphone,
+                    countdown,
                 },
             )?)),
             Request::CaptureStop => Ok(Reply::Capture(self.capture_stop()?)),
