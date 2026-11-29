@@ -87,7 +87,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.video</string>
-  <key>NSHumanReadableCopyright</key><string>A fork of Concat. AGPL-3.0-or-later. See THIRD_PARTY_NOTICES.md.</string>
+  <key>NSHumanReadableCopyright</key><string>A remix of Concat. AGPL-3.0-or-later. See THIRD_PARTY_NOTICES.md.</string>
   <key>NSMicrophoneUsageDescription</key><string>$NAME records voiceovers from your microphone.</string>
 </dict>
 </plist>
@@ -177,7 +177,7 @@ git tag "$tag"
 git push fork "$tag"
 notes="$out/notes.md"
 cat > "$notes" <<NOTES
-$NAME is a fork of [Concat](https://github.com/jub0t/Concat) $engine, the open-source video editor, built from the \`$branch\` branch of this repository. It is not an official Concat build; please report problems with it here, not upstream.
+$NAME is a remix of [Concat](https://github.com/jub0t/Concat) $engine, the open-source video editor: a fork, built from the \`$branch\` branch of this repository. It is not an official Concat build; please report problems with it here, not upstream.
 
 **What differs from Concat $engine**
 

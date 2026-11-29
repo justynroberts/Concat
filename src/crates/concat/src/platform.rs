@@ -587,7 +587,7 @@ pub fn report_startup_failure(error: &str) {
     }
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
-        .set_title("FinCut")
+        .set_title("FinCut · A remix of Concat")
         .set_description(description)
         .set_buttons(rfd::MessageButtons::Ok)
         .show();
