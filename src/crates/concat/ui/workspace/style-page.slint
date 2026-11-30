@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Justyn Roberts
+
+// The library's Style page: DemoDog's panel for a recording, one section
+// at a time as the page's sidebar chooses. Every choice lays the project's
+// recordings out again at once; see concat-api's style.rs.
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { SegmentedControl } from "../primitives/segmented-control.slint";
+import { Select } from "../primitives/select.slint";
+import { Button } from "../primitives/modal.slint";
+
+component Row inherits HorizontalLayout {
+    in property <string> label;
+    in property <[string]> options;
+    in property <int> current;
+    callback changed(index: int);
+    spacing: 12px;
+    height: 30px;
+
+    Text {
+        width: 96px;
+        text: root.label;
+        color: Theme.fg-muted;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    SegmentedControl {
+        options: root.options;
+        current: root.current;
+        changed(index) => { root.changed(index); }
+    }
+    Rectangle { horizontal-stretch: 1; }
+}
+
+component Heading inherits Text {
+    color: Theme.fg;
+    font-size: Theme.fs-lg;
+    font-weight: Theme.weight-title;
+}
+
+export component StylePage inherits VerticalLayout {
+    /// The open project is a recording: there is something to style.
+    in property <bool> available;
+    /// The choices, in style.rs's order.
+    in property <[int]> values;
+    /// 0 look, 1 zoom, 2 cursor, 3 camera, 4 annotate, 5 captions.
+    in property <int> section;
+
+    callback choose(field: int, value: int);
+    callback annotate(kind: string);
+    callback captions();
+
+    property <[int]> v: root.values;
+
+    padding: 12px;
+    spacing: 8px;
+    alignment: start;
+
+    if !root.available: Text {
+        text: I18n.t("style.unavailable");
+        color: Theme.fg-muted;
+        font-size: Theme.fs;
+        wrap: word-wrap;
+    }
+
+    if root.available && root.section == 0: VerticalLayout {
+        spacing: 8px;
+        Heading { text: I18n.t("style.look"); }
+        HorizontalLayout {
+            spacing: 12px;
+            height: 30px;
+            Text {
+                width: 96px;
+                text: I18n.t("style.background");
+                color: Theme.fg-muted;
+                font-size: Theme.fs;
+                vertical-alignment: center;
+            }
+            Select {
+                horizontal-stretch: 1;
+                options: ["Black", "Blur", "Midnight", "Dusk", "Ocean", "Aurora", "Violet", "Ember"];
+                current: root.v[0];
+                changed(index) => { root.choose(0, index); }
+            }
+        }
+        Row { label: I18n.t("style.padding"); options: ["None", "S", "M", "L"]; current: root.v[1]; changed(i) => { root.choose(1, i); } }
+        Row { label: I18n.t("style.corners"); options: ["Square", "Soft", "Round"]; current: root.v[2]; changed(i) => { root.choose(2, i); } }
+    }
+
+    if root.available && root.section == 1: VerticalLayout {
+        spacing: 8px;
+        Heading { text: I18n.t("style.zoom"); }
+        Row { label: I18n.t("style.zoom"); options: ["Off", "On"]; current: root.v[3]; changed(i) => { root.choose(3, i); } }
+        Row { label: I18n.t("style.zoomAmount"); options: ["Subtle", "Normal", "Strong"]; current: root.v[4]; changed(i) => { root.choose(4, i); } }
+        Row { label: I18n.t("style.zoomPace"); options: ["Calm", "Normal", "Lively"]; current: root.v[5]; changed(i) => { root.choose(5, i); } }
+    }
+
+    if root.available && root.section == 2: VerticalLayout {
+        spacing: 8px;
+        Heading { text: I18n.t("style.cursor"); }
+        Row { label: I18n.t("style.cursorSize"); options: ["S", "M", "L", "XL"]; current: root.v[6]; changed(i) => { root.choose(6, i); } }
+        Row { label: I18n.t("style.cursorStyle"); options: ["Dark", "Light"]; current: root.v[7]; changed(i) => { root.choose(7, i); } }
+        Row { label: I18n.t("style.smoothing"); options: ["None", "Some", "Lots"]; current: root.v[8]; changed(i) => { root.choose(8, i); } }
+        Row { label: I18n.t("style.clickRings"); options: ["Off", "On"]; current: root.v[9]; changed(i) => { root.choose(9, i); } }
+        Row { label: I18n.t("style.hideStill"); options: ["Off", "On"]; current: root.v[10]; changed(i) => { root.choose(10, i); } }
+    }
+
+    if root.available && root.section == 3: VerticalLayout {
+        spacing: 8px;
+        Heading { text: I18n.t("style.camera"); }
+        Row { label: I18n.t("style.camera"); options: ["Hidden", "Shown"]; current: root.v[11]; changed(i) => { root.choose(11, i); } }
+        Row { label: I18n.t("style.cameraShape"); options: ["Circle", "Rounded", "Square"]; current: root.v[12]; changed(i) => { root.choose(12, i); } }
+        Row { label: I18n.t("style.cameraCorner"); options: ["↙", "↘", "↖", "↗"]; current: root.v[13]; changed(i) => { root.choose(13, i); } }
+        Row { label: I18n.t("style.cameraSize"); options: ["S", "M", "L"]; current: root.v[14]; changed(i) => { root.choose(14, i); } }
+        Row { label: I18n.t("style.cameraZoom"); options: ["1×", "1.3×", "1.6×"]; current: root.v[15]; changed(i) => { root.choose(15, i); } }
+        Row { label: I18n.t("style.cameraFrameX"); options: ["Left", "Centre", "Right"]; current: root.v[16]; changed(i) => { root.choose(16, i); } }
+        Row { label: I18n.t("style.cameraFrameY"); options: ["Up", "Centre", "Down"]; current: root.v[17]; changed(i) => { root.choose(17, i); } }
+    }
+
+    if root.available && root.section == 4: VerticalLayout {
+        spacing: 8px;
+        Heading { text: I18n.t("style.annotate"); }
+        Text {
+            text: I18n.t("style.annotateNote");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Button { label: I18n.t("style.arrow"); clicked => { root.annotate("arrow"); } }
+            Button { label: I18n.t("style.box"); clicked => { root.annotate("box"); } }
+            Button { label: I18n.t("style.highlight"); clicked => { root.annotate("highlight"); } }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Button { label: I18n.t("style.focus"); clicked => { root.annotate("focus"); } }
+            Button { label: I18n.t("style.hide"); clicked => { root.annotate("hide"); } }
+        }
+    }
+
+    if root.available && root.section == 5: VerticalLayout {
+        spacing: 8px;
+        Heading { text: I18n.t("style.captions"); }
+        Text {
+            text: I18n.t("style.captionsNote");
+            color: Theme.fg-muted;
+            font-size: Theme.fs;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                label: I18n.t("style.addCaptions");
+                primary: true;
+                clicked => { root.captions(); }
+            }
+        }
+    }
+}

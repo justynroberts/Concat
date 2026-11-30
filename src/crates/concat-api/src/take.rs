@@ -98,89 +98,13 @@ impl Api {
         Ok(stopped)
     }
 
-    /// The id the last edit made, or a failure naming what should have
-    /// been made.
-    fn made(view: &EditorView, what: &str) -> Result<String, ApiError> {
-        view.created_id
-            .clone()
-            .ok_or_else(|| ApiError::failed(format!("the take's {what} was not made")))
-    }
-
     /// [`crate::Request::TakeImport`].
     pub fn import_take(&mut self, path: &str, take: &str) -> Result<EditorView, ApiError> {
-        let folder = Path::new(take);
-        let screen = folder.join("screen.mp4");
-        if !screen.is_file() {
-            return Err(ApiError::invalid(format!(
-                "{take} is not a take: it has no screen.mp4"
-            )));
-        }
-
-        // The screen, from the timeline's start.
-        let media = Self::made(&self.import(path, &screen.to_string_lossy())?, "screen")?;
-        let placed = self.apply(
-            path,
-            command(json!({ "op": "addClipAtFirstFree", "mediaId": media, "start": 0.0 }))?,
-        )?;
-        let screen_clip = Self::made(&placed, "screen clip")?;
-
-        self.apply(
-            path,
-            command(
-                json!({ "op": "updateClip", "clipId": screen_clip, "patch": { "name": "Screen" } }),
-            )?,
-        )?;
-
-        // The camera, when one was recorded: from the instant its first
-        // sample was. A microphone alone is the same file with no picture,
-        // and lands as sound.
-        let camera = folder.join("camera.mov");
-        if camera.is_file() {
-            let read = |file: &str| {
-                std::fs::read_to_string(folder.join(file))
-                    .ok()
-                    .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-                    .unwrap_or(Value::Null)
-            };
-            let (about, meta) = (read("camera.json"), read("meta.json"));
-            let offset = match (about["startHost"].as_f64(), meta["firstFrameHost"].as_f64()) {
-                (Some(began), Some(first)) => (began - first).max(0.0),
-                _ => 0.0,
-            };
-            let media = Self::made(&self.import(path, &camera.to_string_lossy())?, "camera")?;
-            let clip = Self::made(
-                &self.apply(
-                    path,
-                    command(
-                        json!({ "op": "addClipAtFirstFree", "mediaId": media, "start": offset }),
-                    )?,
-                )?,
-                "camera clip",
-            )?;
-            if about["video"].as_bool().unwrap_or(false) {
-                self.apply(
-                    path,
-                    command(json!({ "op": "moveClipsToNewTrack", "moves": [{ "clipId": clip, "start": offset }] }))?,
-                )?;
-                self.apply(
-                    path,
-                    command(json!({ "op": "updateClip", "clipId": clip, "patch": { "name": "Camera" } }))?,
-                )?;
-            }
-        }
-
-        // Then the look - zooms, pointer, rings, frame, background, camera -
-        // from the style, kept beside the project so it can be changed.
-        let file = crate::style::TakeFile {
-            take: take.to_owned(),
-            style: crate::style::TakeStyle::default(),
-        };
+        // Added after what the project holds, its first recording making
+        // it one, and every recording laid out in the project's style.
         let mut editor = ApiEditor { api: self, path };
-        crate::style::restyle(&mut editor, folder, &file.style).map_err(ApiError::failed)?;
-        let project = crate::style::Editor::folder(&editor);
-        crate::style::write(&project, &file).map_err(ApiError::failed)?;
-        let last = crate::view_of(self.session(path)?, None);
-        Ok(last)
+        crate::style::append(&mut editor, Path::new(take)).map_err(ApiError::failed)?;
+        Ok(crate::view_of(self.session(path)?, None))
     }
 }
 
@@ -252,9 +176,8 @@ impl Api {
         if let Some(style) = style {
             file.style = style;
         }
-        let take = PathBuf::from(&file.take);
         let mut editor = ApiEditor { api: self, path };
-        crate::style::restyle(&mut editor, &take, &file.style).map_err(ApiError::failed)?;
+        crate::style::restyle(&mut editor, &file).map_err(ApiError::failed)?;
         crate::style::write(&folder, &file).map_err(ApiError::failed)?;
         Ok(crate::view_of(self.session(path)?, None))
     }

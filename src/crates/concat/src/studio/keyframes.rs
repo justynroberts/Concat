@@ -1820,6 +1820,23 @@ impl Studio {
         app.set_on_start(self.on_start);
         app.set_project_name(self.project_name.as_str().into());
         self.publish_status(app);
+        // The library's Style page: the open recording's choices.
+        let take = if self.on_start {
+            None
+        } else {
+            self.take_file()
+        };
+        let editor = app.global::<crate::ui::Editor>();
+        editor.set_take_style_available(take.is_some());
+        if let Some(take) = &take {
+            let values: Vec<i32> = crate::panes::start::style_values(&take.style)
+                .into_iter()
+                .map(|value| value as i32)
+                .collect();
+            editor.set_take_style(slint::ModelRc::from(std::rc::Rc::new(
+                slint::VecModel::from(values),
+            )));
+        }
         let mut start = self.start.data();
         // A recording's project offers its style beside Record.
         start.style_available = !self.on_start && self.take_file().is_some();

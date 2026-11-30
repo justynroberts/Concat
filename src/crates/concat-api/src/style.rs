@@ -20,14 +20,52 @@ use concat_take::{CursorSettings, Layout, ZoomSettings};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// The take's folder and its look, as `take.json` keeps them.
+/// A project's recordings and their look, as `take.json` keeps them.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TakeFile {
-    /// The take's folder.
+    /// The first recording's folder: all a project with one recording,
+    /// written before there could be more, has.
     pub take: String,
-    /// How it looks.
+    /// Every recording, in the order they were added.
+    pub takes: Vec<TakeEntry>,
+    /// How they look.
     pub style: TakeStyle,
+}
+
+/// One recording in a project.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TakeEntry {
+    /// Its folder.
+    pub folder: String,
+    /// Where on the timeline it starts, in seconds.
+    pub at: f64,
+}
+
+impl TakeFile {
+    /// Every recording: the list, or the one a file from before the list
+    /// names, from the start.
+    pub fn entries(&self) -> Vec<TakeEntry> {
+        if self.takes.is_empty() && !self.take.is_empty() {
+            vec![TakeEntry {
+                folder: self.take.clone(),
+                at: 0.0,
+            }]
+        } else {
+            self.takes.clone()
+        }
+    }
+}
+
+/// What the `index`th recording's clips are called after their kind: the
+/// first's plainly, the rest by number - "Screen", "Screen 2".
+fn suffix(index: usize) -> String {
+    if index == 0 {
+        String::new()
+    } else {
+        format!(" {}", index + 1)
+    }
 }
 
 /// Every choice on the recording's style sheet, each an index into the
@@ -155,6 +193,7 @@ pub fn infer(model: &Model) -> Option<TakeFile> {
             && folder.join("meta.json").is_file())
         .then(|| TakeFile {
             take: folder.to_string_lossy().into_owned(),
+            takes: Vec::new(),
             style: TakeStyle::default(),
         })
     })
@@ -167,23 +206,15 @@ pub fn write(project: &Path, file: &TakeFile) -> Result<(), String> {
         .map_err(|error| format!("could not keep the recording's style: {error}"))
 }
 
-/// The clips a style manages, found by name.
-struct Managed {
-    screen: Option<String>,
-    pointers: Vec<String>,
-    rings: Vec<String>,
-    camera: Option<String>,
-    timeline: Option<String>,
+/// The timeline a style is laid on: its id and its frame.
+struct Timeline {
+    id: Option<String>,
     frame: (u32, u32),
 }
 
-fn managed(model: &Model) -> Managed {
-    let mut found = Managed {
-        screen: None,
-        pointers: Vec::new(),
-        rings: Vec::new(),
-        camera: None,
-        timeline: model.view.showing.map(|id| id.to_string()),
+fn timeline(model: &Model) -> Timeline {
+    let mut found = Timeline {
+        id: model.view.showing.map(|id| id.to_string()),
         frame: (1920, 1080),
     };
     if let Some(showing) = model.view.showing
@@ -191,17 +222,133 @@ fn managed(model: &Model) -> Managed {
     {
         found.frame = (sequence.frame.width.get(), sequence.frame.height.get());
     }
-    for (id, item) in model.items.iter() {
-        let id = id.to_string();
-        match item.name.as_str() {
-            "Screen" | "screen.mp4" => found.screen = Some(id),
-            "Pointer" => found.pointers.push(id),
-            "Click" => found.rings.push(id),
-            "Camera" => found.camera = Some(id),
-            _ => {}
+    found
+}
+
+/// The clips called `name`.
+fn named(model: &Model, name: &str) -> Vec<String> {
+    model
+        .items
+        .iter()
+        .filter(|(_, item)| item.name == name)
+        .map(|(id, _)| id.to_string())
+        .collect()
+}
+
+/// The lane the clip called `name` is on.
+fn lane_of(model: &Model, name: &str) -> Option<String> {
+    model
+        .items
+        .iter()
+        .find(|(_, item)| item.name == name)
+        .map(|(_, item)| item.lane.to_string())
+}
+
+/// Where the open timeline's last clip ends, in seconds.
+fn end_of(model: &Model) -> f64 {
+    let Some(showing) = model.view.showing else {
+        return 0.0;
+    };
+    model
+        .items
+        .iter()
+        .filter(|(_, item)| {
+            model
+                .lanes
+                .get(item.lane)
+                .is_some_and(|lane| lane.sequence == showing)
+        })
+        .map(|(_, item)| (item.start + item.len).display_seconds())
+        .fold(0.0, f64::max)
+}
+
+/// A clip of `media` at `at` seconds: on the lane the clip called `beside`
+/// is on when there is one, the first free lane otherwise. Its id.
+fn place(
+    editor: &mut dyn Editor,
+    media: &str,
+    at: f64,
+    beside: Option<String>,
+) -> Result<Option<String>, String> {
+    match beside {
+        Some(lane) => editor.apply(json!({ "op": "addClip", "mediaId": media, "trackId": lane,
+                                           "start": at, "ripple": false })),
+        None => editor.apply(json!({ "op": "addClipAtFirstFree", "mediaId": media, "start": at })),
+    }
+}
+
+fn rename(editor: &mut dyn Editor, clip: &str, name: &str) -> Result<(), String> {
+    editor
+        .apply(json!({ "op": "updateClip", "clipId": clip, "patch": { "name": name } }))
+        .map(|_| ())
+}
+
+/// Adds the recording in `folder` to the project, after everything on its
+/// timeline (or at the start of an empty one), on the lanes the project's
+/// first recording is on, and lays every recording out again in the
+/// project's style. The project's first recording makes it one.
+pub fn append(editor: &mut dyn Editor, folder: &Path) -> Result<(), String> {
+    let screen = folder.join("screen.mp4");
+    if !screen.is_file() {
+        return Err(format!(
+            "{} is not a take: it has no screen.mp4",
+            folder.display()
+        ));
+    }
+    let project = editor.folder();
+    let model = editor.model();
+    let mut file = read(&project).or_else(|| infer(&model)).unwrap_or_default();
+    let mut entries = file.entries();
+    let index = entries.len();
+    let at = if index == 0 { 0.0 } else { end_of(&model) };
+    let tag = suffix(index);
+
+    // The screen, on the first recording's screen lane.
+    let first_screen = lane_of(&model, "Screen").or_else(|| lane_of(&model, "screen.mp4"));
+    let media = editor.import(&screen)?;
+    let clip =
+        place(editor, &media, at, first_screen)?.ok_or("the recording's screen was not placed")?;
+    rename(editor, &clip, &format!("Screen{tag}"))?;
+
+    // The camera, from the instant its first sample was, above the screen.
+    let camera = folder.join("camera.mov");
+    if camera.is_file() {
+        let about = |name: &str| {
+            std::fs::read_to_string(folder.join(name))
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .unwrap_or(Value::Null)
+        };
+        let (said, meta) = (about("camera.json"), about("meta.json"));
+        let offset = match (said["startHost"].as_f64(), meta["firstFrameHost"].as_f64()) {
+            (Some(began), Some(first)) => (began - first).max(0.0),
+            _ => 0.0,
+        };
+        let pictured = said["video"].as_bool().unwrap_or(false);
+        let media = editor.import(&camera)?;
+        let first_camera = lane_of(&editor.model(), "Camera");
+        let lane_given = first_camera.is_some();
+        if let Some(clip) = place(editor, &media, at + offset, first_camera)? {
+            if pictured {
+                if !lane_given {
+                    editor.apply(json!({ "op": "moveClipsToNewTrack",
+                                         "moves": [{ "clipId": clip, "start": at + offset }] }))?;
+                }
+                rename(editor, &clip, &format!("Camera{tag}"))?;
+            }
         }
     }
-    found
+
+    entries.push(TakeEntry {
+        folder: folder.to_string_lossy().into_owned(),
+        at,
+    });
+    if file.take.is_empty() {
+        file.take = entries[0].folder.clone();
+    }
+    file.takes = entries;
+    restyle(editor, &file)?;
+    write(&project, &file)
 }
 
 fn first_mask(model: &Model, clip: &str) -> Option<String> {
@@ -350,28 +497,15 @@ pub fn annotate(editor: &mut dyn Editor, kind: &str, at: f64) -> Result<Option<S
     Ok(made)
 }
 
-/// Lays the take out again in `style`. The clips it manages are found by
-/// name: the screen, the pointer, the click rings and the camera.
-pub fn restyle(editor: &mut dyn Editor, take: &Path, style: &TakeStyle) -> Result<(), String> {
-    let (meta, input) = concat_take::read(take)?;
-    let found = managed(&editor.model());
-    let screen = found
-        .screen
-        .clone()
-        .ok_or("this project has no screen clip to style")?;
-    let (zoom, cursor, layout) = settings(style);
-    let plan = concat_take::plan_laid(
-        &meta,
-        &input,
-        &zoom,
-        &cursor,
-        &layout,
-        found.frame.0,
-        found.frame.1,
-    );
+/// Lays every recording in the project out again in its style. The clips
+/// a style manages are found by name: each recording's screen, pointer,
+/// click rings and camera.
+pub fn restyle(editor: &mut dyn Editor, file: &TakeFile) -> Result<(), String> {
+    let style = &file.style;
+    let place_in = timeline(&editor.model());
 
     // The background, behind everything.
-    if let Some(timeline) = &found.timeline {
+    if let Some(timeline) = &place_in.id {
         let background = match style.background {
             0 => json!({ "kind": "none" }),
             1 => json!({ "kind": "blur", "amount": 0.8 }),
@@ -386,6 +520,78 @@ pub fn restyle(editor: &mut dyn Editor, take: &Path, style: &TakeStyle) -> Resul
         };
         editor.apply(json!({ "op": "setTimelineBackground", "timelineId": timeline, "background": background }))?;
     }
+
+    // Every pointer and ring goes, to be made again.
+    let entries = file.entries();
+    let model = editor.model();
+    let mut old = Vec::new();
+    for index in 0..entries.len().max(1) {
+        let tag = suffix(index);
+        old.extend(named(&model, &format!("Pointer{tag}")));
+        old.extend(named(&model, &format!("Click{tag}")));
+    }
+    if !old.is_empty() {
+        editor.apply(json!({ "op": "removeClips", "clipIds": old, "ripple": false }))?;
+    }
+
+    for (index, entry) in entries.iter().enumerate() {
+        lay_out(editor, index, entry, style, place_in.frame)?;
+    }
+
+    // No lane left empty: a new project's own lanes, and those the pointer
+    // and the rings were on before they were made again.
+    let model = editor.model();
+    if let Some(showing) = model.view.showing {
+        let held: std::collections::BTreeSet<String> = model
+            .items
+            .iter()
+            .map(|(_, item)| item.lane.to_string())
+            .collect();
+        let empty: Vec<String> = model
+            .lanes
+            .iter()
+            .filter(|(id, lane)| lane.sequence == showing && !held.contains(&id.to_string()))
+            .map(|(id, _)| id.to_string())
+            .collect();
+        for lane in empty {
+            editor.apply(json!({ "op": "removeTrack", "trackId": lane }))?;
+        }
+    }
+    Ok(())
+}
+
+/// One recording laid out: its screen keyed and framed, its pointer and
+/// rings made, its camera placed. A recording whose screen has been
+/// deleted from the timeline is passed over.
+fn lay_out(
+    editor: &mut dyn Editor,
+    index: usize,
+    entry: &TakeEntry,
+    style: &TakeStyle,
+    frame: (u32, u32),
+) -> Result<(), String> {
+    let take = PathBuf::from(&entry.folder);
+    let tag = suffix(index);
+    let model = editor.model();
+    let screen = named(&model, &format!("Screen{tag}"))
+        .into_iter()
+        .chain(if index == 0 {
+            named(&model, "screen.mp4")
+        } else {
+            Vec::new()
+        })
+        .next();
+    let Some(screen) = screen else {
+        return if index == 0 {
+            Err("this project has no screen clip to style".to_owned())
+        } else {
+            Ok(())
+        };
+    };
+    let (meta, input) = concat_take::read(&take)?;
+    let (zoom, cursor, layout) = settings(style);
+    let plan = concat_take::plan_laid(&meta, &input, &zoom, &cursor, &layout, frame.0, frame.1);
+    let at = entry.at;
 
     // The screen: its keys drawn again, and the frame it is seen through.
     let mut commands = Vec::new();
@@ -412,33 +618,30 @@ pub fn restyle(editor: &mut dyn Editor, take: &Path, style: &TakeStyle) -> Resul
             ("y", &plan.frame_y),
             ("scale", &plan.frame_scale),
         ] {
-            for &(at, value) in values {
+            for &(key_at, value) in values {
                 commands.push(
                     json!({ "op": "setMaskKey", "clipId": screen, "maskId": mask,
-                    "number": number, "at": at, "value": value, "ease": [0.0, 0.0, 1.0, 1.0] }),
+                    "number": number, "at": key_at, "value": value, "ease": [0.0, 0.0, 1.0, 1.0] }),
                 );
             }
         }
         batch(editor, commands)?;
     }
 
-    // The pointer and the rings, made again.
-    let old: Vec<String> = found.pointers.iter().chain(&found.rings).cloned().collect();
-    if !old.is_empty() {
-        editor.apply(json!({ "op": "removeClips", "clipIds": old, "ripple": false }))?;
-    }
+    // The pointer, on the first recording's pointer lane, or a lane of its
+    // own above everything for the first.
     let (name, bytes) = if style.cursor_style == 1 {
         ("pointer-light.png", POINTER_LIGHT)
     } else {
         ("pointer.png", POINTER_DARK)
     };
     let picture = kept(editor, name, bytes)?;
-    if let Some(pointer) =
-        editor.apply(json!({ "op": "addClipAtFirstFree", "mediaId": picture, "start": 0.0 }))?
-    {
-        editor.apply(
-            json!({ "op": "moveClipsToNewTrack", "moves": [{ "clipId": pointer, "start": 0.0 }] }),
-        )?;
+    let first_pointer = lane_of(&editor.model(), "Pointer");
+    let lane_given = first_pointer.is_some();
+    if let Some(pointer) = place(editor, &picture, at, first_pointer)? {
+        if !lane_given {
+            editor.apply(json!({ "op": "moveClipsToNewTrack", "moves": [{ "clipId": pointer, "start": at }] }))?;
+        }
         let have = editor
             .model()
             .items
@@ -451,8 +654,9 @@ pub fn restyle(editor: &mut dyn Editor, take: &Path, style: &TakeStyle) -> Resul
             editor.apply(json!({ "op": "trimClip", "clipId": pointer, "edge": "end",
                                  "delta": plan.duration - have, "ripple": false }))?;
         }
-        let mut commands =
-            vec![json!({ "op": "updateClip", "clipId": pointer, "patch": { "name": "Pointer" } })];
+        let mut commands = vec![
+            json!({ "op": "updateClip", "clipId": pointer, "patch": { "name": format!("Pointer{tag}") } }),
+        ];
         commands.extend(keys(&pointer, "offsetX", &plan.pointer_x));
         commands.extend(keys(&pointer, "offsetY", &plan.pointer_y));
         commands.extend(keys(&pointer, "scale", &plan.pointer_scale));
@@ -461,10 +665,10 @@ pub fn restyle(editor: &mut dyn Editor, take: &Path, style: &TakeStyle) -> Resul
     }
     if style.click_rings == 1 {
         for ring in &plan.rings {
-            let start = ring.time.min((plan.duration - 0.45).max(0.0));
+            let start = at + ring.time.min((plan.duration - 0.45).max(0.0));
             let made = editor.apply(
                 json!({ "op": "addShapeClip", "start": start, "duration": 0.45,
-                "name": "Click", "above": true,
+                "name": format!("Click{tag}"), "above": true,
                 "style": { "kind": "circle", "width": 0.05 * ring.zoom, "fill": "",
                            "stroke": "#ffb340", "strokeWidth": 0.006 } }),
             )?;
@@ -478,30 +682,10 @@ pub fn restyle(editor: &mut dyn Editor, take: &Path, style: &TakeStyle) -> Resul
         }
     }
 
-    // No lane left empty: a new project's own lanes, and those the pointer
-    // and the rings were on before they were made again.
-    let model = editor.model();
-    if let Some(showing) = model.view.showing {
-        let held: std::collections::BTreeSet<String> = model
-            .items
-            .iter()
-            .map(|(_, item)| item.lane.to_string())
-            .collect();
-        let empty: Vec<String> = model
-            .lanes
-            .iter()
-            .filter(|(id, lane)| lane.sequence == showing && !held.contains(&id.to_string()))
-            .map(|(id, _)| id.to_string())
-            .collect();
-        for lane in empty {
-            editor.apply(json!({ "op": "removeTrack", "trackId": lane }))?;
-        }
-    }
-
     // The camera: its corner, its size, its shape and what part of the
     // camera's picture it shows, or hidden.
-    if let Some(camera) = &found.camera {
-        let (frame_w, frame_h) = (f64::from(found.frame.0), f64::from(found.frame.1));
+    if let Some(camera) = named(&editor.model(), &format!("Camera{tag}")).first() {
+        let (frame_w, frame_h) = (f64::from(frame.0), f64::from(frame.1));
         let picture = concat_host::media::probe(&take.join("camera.mov").to_string_lossy())
             .ok()
             .and_then(|probed| probed.video)

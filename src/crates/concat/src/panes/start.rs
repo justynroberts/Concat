@@ -210,7 +210,7 @@ impl Default for RecordSheet {
 }
 
 /// A style's choices as the sheet lists them, in its order.
-fn style_values(style: &concat_api::style::TakeStyle) -> Vec<usize> {
+pub(crate) fn style_values(style: &concat_api::style::TakeStyle) -> Vec<usize> {
     vec![
         style.background,
         style.padding,
@@ -467,6 +467,11 @@ impl StartPane {
                 }
             }
             StartMsg::StyleChoose(field, value) => {
+                // The project's own style, whichever page the choice came
+                // from: the sheet, or the library's Style page.
+                if let Some(file) = studio.take_file() {
+                    self.style = style_values(&file.style);
+                }
                 if field < self.style.len() && self.style[field] != value {
                     self.style[field] = value;
                     if let Err(error) = studio.restyle_take(style_of(&self.style)) {
@@ -769,6 +774,24 @@ impl StartPane {
                 return;
             }
             _ => {}
+        }
+        // A project open in the window: the recording joins it, after what
+        // it holds. Otherwise it is a project of its own.
+        if studio.session.is_some() && !studio.on_start {
+            match studio.append_take(&take) {
+                Ok(()) => {
+                    let seconds = ended["duration"].as_f64().unwrap_or(0.0).round();
+                    studio.notify(&tf("start.recordingAppended", &[&seconds]), false);
+                }
+                Err(error) => {
+                    log::error!(
+                        "capture: {} was not added to the project: {error}",
+                        take.display()
+                    );
+                    studio.notify(&tf("start.recordingFailed", &[&error]), true);
+                }
+            }
+            return;
         }
         let made = Self::project_of_take(&take, &location).map(|path| (path, ended));
         match made {

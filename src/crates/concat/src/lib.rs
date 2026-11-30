@@ -981,6 +981,18 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_record_screen(on_window!(|state| {
         state.handle(Msg::Start(StartMsg::Record));
     }));
+    editor.on_take_style_choose(on_window!(|state, field: i32, value: i32| {
+        state.handle(Msg::Start(StartMsg::StyleChoose(
+            field.max(0) as usize,
+            value.max(0) as usize,
+        )));
+    }));
+    editor.on_take_style_annotate(on_window!(|state, kind: SharedString| {
+        state.handle(Msg::Start(StartMsg::StyleAnnotate(kind.to_string())));
+    }));
+    editor.on_take_style_captions(on_window!(|state| {
+        state.handle(Msg::Start(StartMsg::StyleCaptions));
+    }));
     app.on_start_record_choose(on_window!(|state, what: SharedString, index: i32| {
         state.handle(Msg::Start(StartMsg::RecordChoose(
             what.to_string(),

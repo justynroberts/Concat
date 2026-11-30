@@ -17,6 +17,7 @@ import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
 import { SourcePreview } from "source-preview.slint";
 import { Sounds, SoundList, VoiceList } from "audio-page.slint";
 import { CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
+import { StylePage } from "style-page.slint";
 
 export { SourcePreview }
 
@@ -1807,6 +1808,13 @@ export component MediaPane inherits Rectangle {
 
     callback import-media();
     callback record-screen();
+    /// The Style page: whether the project is a recording, its choices,
+    /// and what the page asks for.
+    in property <bool> style-available;
+    in property <[int]> style-values;
+    callback style-choose(field: int, value: int);
+    callback style-annotate(kind: string);
+    callback style-captions();
     callback filter-changed(filter: MediaFilter);
     /// The sort dropdown beside the import button picked a new order.
     callback sort-changed(index: int);
@@ -1886,6 +1894,9 @@ export component MediaPane inherits Rectangle {
     callback pane-removed();
 
     property <int> tab;
+    /// The Style page's section: look, zoom, cursor, camera, annotate,
+    /// captions.
+    property <int> style-section;
     /// The Audio page is up, or not: a drop of sound files on the window
     /// goes into the library while it is.
     changed tab => { Sounds.shown(root.tab == 8); }
@@ -2078,6 +2089,13 @@ export component MediaPane inherits Rectangle {
                             label: I18n.t("mediaPane.templates");
                             current: root.tab == 6;
                             clicked => { root.tab = 6; }
+                        }
+                        // A recording's look: DemoDog's panel.
+                        LibraryTab {
+                            glyph: Glyph.brush;
+                            label: I18n.t("style.button");
+                            current: root.tab == 10;
+                            clicked => { root.tab = 10; }
                         }
                         }
                     }
@@ -2481,6 +2499,20 @@ export component MediaPane inherits Rectangle {
                             current: root.adjustments-category == 1;
                             clicked => { root.adjustments-category = 1; }
                         }
+                    }
+
+                    if root.tab == 10: VerticalLayout {
+                        spacing: 1px;
+                        CategoryHeading {
+                            height: 26px;
+                            title: I18n.t("style.button");
+                        }
+                        CategoryRow { height: 24px; label: I18n.t("style.look"); current: root.style-section == 0; clicked => { root.style-section = 0; } }
+                        CategoryRow { height: 24px; label: I18n.t("style.zoom"); current: root.style-section == 1; clicked => { root.style-section = 1; } }
+                        CategoryRow { height: 24px; label: I18n.t("style.cursor"); current: root.style-section == 2; clicked => { root.style-section = 2; } }
+                        CategoryRow { height: 24px; label: I18n.t("style.camera"); current: root.style-section == 3; clicked => { root.style-section = 3; } }
+                        CategoryRow { height: 24px; label: I18n.t("style.annotate"); current: root.style-section == 4; clicked => { root.style-section = 4; } }
+                        CategoryRow { height: 24px; label: I18n.t("style.captions"); current: root.style-section == 5; clicked => { root.style-section = 5; } }
                     }
 
                     if root.tab == 6: VerticalLayout {
@@ -2910,6 +2942,15 @@ export component MediaPane inherits Rectangle {
                 if root.tab == 6: Empty {
                     glyph: Glyph.slot;
                     text: I18n.t("mediaPane.noTemplatesYetMark");
+                }
+
+                if root.tab == 10: StylePage {
+                    available: root.style-available;
+                    values: root.style-values;
+                    section: root.style-section;
+                    choose(field, value) => { root.style-choose(field, value); }
+                    annotate(kind) => { root.style-annotate(kind); }
+                    captions => { root.style-captions(); }
                 }
             }
         }

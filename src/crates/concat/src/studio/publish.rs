@@ -696,7 +696,18 @@ impl Studio {
         if clips.is_empty() {
             return String::new();
         }
-        let named = |name: &str| clips.iter().all(|(_, clip)| clip.name == name);
+        // A recording's own clips, the first's plainly and the rest by
+        // number: "Camera", "Camera 2".
+        let named = |name: &str| {
+            clips.iter().all(|(_, clip)| {
+                clip.name == name
+                    || clip
+                        .name
+                        .strip_prefix(name)
+                        .and_then(|rest| rest.strip_prefix(' '))
+                        .is_some_and(|number| number.parse::<u32>().is_ok())
+            })
+        };
         if named("Camera") {
             return t("lane.camera");
         }

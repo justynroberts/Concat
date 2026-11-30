@@ -64,8 +64,7 @@ impl Studio {
             .take_file()
             .ok_or("this project was not made from a recording")?;
         file.style = look;
-        let take = PathBuf::from(&file.take);
-        style::restyle(&mut Window { studio: self }, &take, &file.style)?;
+        style::restyle(&mut Window { studio: self }, &file)?;
         self.flush_commit();
         let folder = self
             .session
@@ -73,6 +72,14 @@ impl Studio {
             .map(|session| PathBuf::from(session.path()))
             .unwrap_or_default();
         style::write(&folder, &file)
+    }
+
+    /// A recording added to the open project, after what it holds, and
+    /// every recording laid out again in the project's style: one undo step.
+    pub fn append_take(&mut self, take: &Path) -> Result<(), String> {
+        style::append(&mut Window { studio: self }, take)?;
+        self.flush_commit();
+        Ok(())
     }
 
     /// One of DemoDog's annotations at the playhead, selected so it can be
