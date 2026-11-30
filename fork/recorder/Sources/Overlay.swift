@@ -100,84 +100,169 @@ private func screen(for displayID: CGDirectDisplayID?) -> NSScreen? {
     } ?? NSScreen.main ?? NSScreen.screens.first
 }
 
-private final class StopButton: NSButton {
+/// A pill-shaped button in the bar.
+private final class BarButton: NSButton {
     var onPress: (() -> Void)?
     override func mouseDown(with event: NSEvent) { onPress?() }
+
+    convenience init(_ title: String, primary: Bool, width: CGFloat, onPress: @escaping () -> Void) {
+        self.init(frame: NSRect(x: 0, y: 0, width: width, height: 30))
+        self.onPress = onPress
+        isBordered = false
+        wantsLayer = true
+        layer?.cornerRadius = 15
+        layer?.backgroundColor = primary ? NSColor.systemRed.cgColor : NSColor.white.withAlphaComponent(0.12).cgColor
+        attributedTitle = NSAttributedString(
+            string: title,
+            attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 13, weight: .semibold)])
+    }
 }
 
-/// The bar at the top of the screen: a red dot, the time, the key that
-/// stops, and Stop.
+/// DemoDog's control bar, natively. Two faces of one bar:
+///
+/// - **Ready**: "Arrange your screen, then start." with Start and Back.
+///   Nothing is recorded yet; the person puts their windows where they want
+///   them first.
+/// - **Recording**: the red dot, the time, the camera as it is recorded,
+///   Stop, Discard, and the key that stops from anywhere.
+///
+/// The camera's view is in the bar in both faces, so it can be framed
+/// while getting ready.
 final class ControlBar {
     private let panel: NSPanel
-    private let clock = NSTextField(labelWithString: "0:00")
+    private let plate: NSVisualEffectView
+    private let clock = NSTextField(labelWithString: "00:00")
+    private let readyText = NSTextField(labelWithString: "Arrange your screen, then start.")
+    private let hint = NSTextField(labelWithString: "⌘⇧2")
+    private let dot = NSView()
+    private var cam: NSView?
+    private var readyButtons: [NSView] = []
+    private var runButtons: [NSView] = []
     private var timer: Timer?
     private var began = Date()
+    private let height: CGFloat
 
-    init(displayID: CGDirectDisplayID?, onStop: @escaping () -> Void) {
-        let size = NSSize(width: 330, height: 46)
-        let screen = screen(for: displayID)
-        let area = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let frame = NSRect(
-            x: area.midX - size.width / 2, y: area.maxY - size.height - 14,
-            width: size.width, height: size.height)
-        panel = floatingPanel(frame)
+    init(
+        displayID: CGDirectDisplayID?, camera: AVCaptureSession?,
+        onStart: @escaping () -> Void, onBack: @escaping () -> Void,
+        onStop: @escaping () -> Void, onDiscard: @escaping () -> Void
+    ) {
+        height = camera == nil ? 54 : 88
+        let width: CGFloat = camera == nil ? 480 : 600
+        let area = screen(for: displayID)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        panel = floatingPanel(NSRect(x: area.midX - width / 2, y: area.minY + 40, width: width, height: height))
 
-        let plate = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
+        plate = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         plate.material = .hudWindow
         plate.blendingMode = .behindWindow
         plate.state = .active
         plate.wantsLayer = true
-        plate.layer?.cornerRadius = size.height / 2
+        plate.layer?.cornerRadius = 18
         plate.layer?.masksToBounds = true
+        plate.layer?.borderWidth = 1
+        plate.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
 
-        let dot = NSView(frame: NSRect(x: 18, y: (size.height - 12) / 2, width: 12, height: 12))
+        var x: CGFloat = 16
+        let mid = height / 2
+
+        dot.frame = NSRect(x: x, y: mid - 7, width: 14, height: 14)
         dot.wantsLayer = true
+        dot.layer?.cornerRadius = 7
         dot.layer?.backgroundColor = NSColor.systemRed.cgColor
-        dot.layer?.cornerRadius = 6
-        let pulse = CABasicAnimation(keyPath: "opacity")
-        pulse.fromValue = 1
-        pulse.toValue = 0.25
-        pulse.duration = 0.8
-        pulse.autoreverses = true
-        pulse.repeatCount = .infinity
-        dot.layer?.add(pulse, forKey: "pulse")
+        dot.layer?.borderWidth = 2
+        dot.layer?.borderColor = NSColor.white.withAlphaComponent(0.25).cgColor
+        x += 14 + 12
 
-        clock.font = .monospacedDigitSystemFont(ofSize: 16, weight: .semibold)
+        clock.font = .monospacedDigitSystemFont(ofSize: 17, weight: .semibold)
         clock.textColor = .white
-        clock.frame = NSRect(x: 40, y: 13, width: 60, height: 20)
+        clock.frame = NSRect(x: x, y: mid - 11, width: 78, height: 22)
+        readyText.font = .systemFont(ofSize: 13, weight: .medium)
+        readyText.textColor = NSColor.white.withAlphaComponent(0.7)
+        readyText.frame = NSRect(x: x, y: mid - 9, width: 224, height: 18)
 
-        let hint = NSTextField(labelWithString: "⌘⇧2 to stop")
-        hint.font = .systemFont(ofSize: 13, weight: .medium)
-        hint.textColor = NSColor.white.withAlphaComponent(0.7)
-        hint.frame = NSRect(x: 104, y: 14, width: 110, height: 18)
+        // The camera, round, mirrored as a person expects to see themselves.
+        if let camera {
+            let side: CGFloat = 64
+            let view = NSView(frame: NSRect(x: x + 232, y: mid - side / 2, width: side, height: side))
+            view.wantsLayer = true
+            view.layer?.cornerRadius = side / 2
+            view.layer?.masksToBounds = true
+            view.layer?.borderWidth = 1
+            view.layer?.borderColor = NSColor.white.withAlphaComponent(0.25).cgColor
+            view.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.06).cgColor
+            let preview = AVCaptureVideoPreviewLayer(session: camera)
+            preview.videoGravity = .resizeAspectFill
+            preview.frame = view.bounds
+            if let connection = preview.connection, connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = true
+            }
+            view.layer?.addSublayer(preview)
+            cam = view
+        }
 
-        let stop = StopButton(frame: NSRect(x: size.width - 104, y: 8, width: 90, height: 30))
-        stop.title = "Stop"
-        stop.bezelStyle = .regularSquare
-        stop.isBordered = false
-        stop.wantsLayer = true
-        stop.layer?.backgroundColor = NSColor.systemRed.cgColor
-        stop.layer?.cornerRadius = 15
-        stop.attributedTitle = NSAttributedString(
-            string: "■  Stop",
-            attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 13, weight: .semibold)])
-        stop.onPress = onStop
+        // Right-aligned controls for each face.
+        let start = BarButton("Start", primary: true, width: 78, onPress: onStart)
+        let back = BarButton("Back", primary: false, width: 66, onPress: onBack)
+        let stop = BarButton("■  Stop", primary: true, width: 84, onPress: onStop)
+        let discard = BarButton("Discard", primary: false, width: 78, onPress: onDiscard)
+        hint.font = .systemFont(ofSize: 11, weight: .medium)
+        hint.textColor = NSColor.white.withAlphaComponent(0.55)
+        hint.sizeToFit()
 
-        for view in [dot, clock, hint, stop] as [NSView] { plate.addSubview(view) }
+        var right = width - 16
+        func place(_ view: NSView) {
+            right -= view.frame.width
+            view.frame.origin = NSPoint(x: right, y: mid - view.frame.height / 2)
+            right -= 8
+        }
+        place(back)
+        place(start)
+        readyButtons = [start, back]
+        right = width - 16
+        place(hint)
+        place(discard)
+        place(stop)
+        runButtons = [stop, discard, hint]
+
+        for view in [dot, clock, readyText] + readyButtons + runButtons { plate.addSubview(view) }
+        if let cam { plate.addSubview(cam) }
         panel.contentView = plate
+        setReady(true)
     }
 
-    func show() {
+    private func setReady(_ ready: Bool) {
+        readyText.isHidden = !ready
+        clock.isHidden = ready
+        for view in readyButtons { view.isHidden = !ready }
+        for view in runButtons { view.isHidden = ready }
+        dot.layer?.removeAllAnimations()
+        if !ready {
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 1
+            pulse.toValue = 0.3
+            pulse.duration = 0.8
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            dot.layer?.add(pulse, forKey: "pulse")
+        }
+    }
+
+    func show() { panel.orderFrontRegardless() }
+
+    /// Off the screen for the countdown: nothing but the count is over the
+    /// screen as it goes.
+    func hide() { panel.orderOut(nil) }
+
+    /// The recording face, with the clock from the first frame.
+    func recording() {
+        setReady(false)
         panel.orderFrontRegardless()
-    }
-
-    /// The clock runs from the first frame, not from the bar's arrival.
-    func startClock() {
         began = Date()
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self else { return }
             let seconds = Int(Date().timeIntervalSince(self.began))
-            self.clock.stringValue = String(format: "%d:%02d", seconds / 60, seconds % 60)
+            self.clock.stringValue = String(format: "%02d:%02d", seconds / 60, seconds % 60)
         }
     }
 
@@ -185,37 +270,4 @@ final class ControlBar {
         timer?.invalidate()
         panel.orderOut(nil)
     }
-}
-
-/// The camera as a round bubble in the corner, live, to frame yourself by.
-/// Draggable. The camera's own recording is what reaches the take.
-final class CameraBubble {
-    private let panel: NSPanel
-
-    init(session: AVCaptureSession, displayID: CGDirectDisplayID?) {
-        let side: CGFloat = 190
-        let area = screen(for: displayID)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        panel = floatingPanel(NSRect(x: area.minX + 28, y: area.minY + 28, width: side, height: side))
-
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: side, height: side))
-        view.wantsLayer = true
-        view.layer?.cornerRadius = side / 2
-        view.layer?.masksToBounds = true
-        view.layer?.borderWidth = 3
-        view.layer?.borderColor = NSColor.white.withAlphaComponent(0.85).cgColor
-        let preview = AVCaptureVideoPreviewLayer(session: session)
-        preview.videoGravity = .resizeAspectFill
-        preview.frame = view.bounds
-        // Mirrored, as a person expects to see themselves; the recording
-        // is not.
-        if let connection = preview.connection, connection.isVideoMirroringSupported {
-            connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = true
-        }
-        view.layer?.addSublayer(preview)
-        panel.contentView = view
-    }
-
-    func show() { panel.orderFrontRegardless() }
-    func close() { panel.orderOut(nil) }
 }

@@ -109,18 +109,26 @@ case "record":
     // screen's. Ended first, so its file is whole before the take is.
     var camera: CameraRecorder?
     var bar: ControlBar?
-    var bubble: CameraBubble?
     var stopping = false
+    var started = false
     func stopAll() {
         guard !stopping else { return }
         stopping = true
         bar?.close()
-        bubble?.close()
         Parent.bringBack()
         Task {
             await camera?.stop()
-            await session.finish()
+            if started {
+                await session.finish()
+            } else {
+                emit(["event": "cancelled"])
+                exit(0)
+            }
         }
+    }
+    func discard() {
+        discardTake = true
+        stopAll()
     }
 
     // Signals are delivered on a dispatch source rather than a C handler so we
@@ -141,16 +149,18 @@ case "record":
                 DispatchQueue.main.async { stopAll() }
                 return
             }
+            if line == "discard" {
+                DispatchQueue.main.async { discard() }
+                return
+            }
         }
         DispatchQueue.main.async { stopAll() }
     }
-    StopKey.install { DispatchQueue.main.async { stopAll() } }
+    StopKey.install { DispatchQueue.main.async { if started { stopAll() } } }
 
-    // FinCut steps aside, a chosen window comes forward, and the camera's
-    // bubble goes up first, so the person can frame themselves during the
-    // countdown. The bar and the bubble are up before the capture starts,
-    // because the capture leaves out the windows of this process that it
-    // can see when it starts.
+    // FinCut steps aside and a chosen window comes forward; the camera and
+    // the microphone start, so the bar can show the camera while the person
+    // gets ready. Nothing is recorded until Start.
     if args.bool("hide-parent", default: true) { Parent.hide() }
     if let window = options.windowID {
         Task { await WindowFocus.bringForward(windowID: window) }
@@ -160,24 +170,42 @@ case "record":
         let recorder = CameraRecorder(dir: outputDir)
         if recorder.prepare(camera: args.string("camera"), microphone: args.string("mic")) {
             camera = recorder
-            if recorder.hasVideo {
-                bubble = CameraBubble(session: recorder.session, displayID: options.displayID)
-                bubble?.show()
+        }
+    }
+
+    func begin() {
+        bar?.hide()
+        Countdown.run(seconds: args.int("countdown") ?? 0, displayID: options.displayID) {
+            // The bar is up before the capture starts: the capture leaves out
+            // this process's windows that it can see when it starts.
+            bar?.recording()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                started = true
+                camera?.record()
+                Task { await session.start() }
             }
         }
     }
-    bar = ControlBar(displayID: options.displayID) { DispatchQueue.main.async { stopAll() } }
 
-    Countdown.run(seconds: args.int("countdown") ?? 0, displayID: options.displayID) {
+    bar = ControlBar(
+        displayID: options.displayID,
+        camera: (camera?.hasVideo ?? false) ? camera?.session : nil,
+        onStart: { DispatchQueue.main.async { begin() } },
+        onBack: { DispatchQueue.main.async { stopAll() } },
+        onStop: { DispatchQueue.main.async { stopAll() } },
+        onDiscard: { DispatchQueue.main.async { discard() } })
+    if args.bool("ready", default: true) {
         bar?.show()
-        // A turn of the loop for the window server to know the bar is there.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            camera?.record()
-            bar?.startClock()
-            Task { await session.start() }
-        }
+        emit(["event": "ready"])
+    } else {
+        begin()
     }
-    RunLoop.main.run()
+    // The full application loop, not a bare run loop: the bar and its
+    // buttons, the camera in it and the countdown are windows, and only the
+    // application loop hands them clicks. It never returns; the recording
+    // ends the process.
+    app.finishLaunching()
+    app.run()
 
 default:
     emit([

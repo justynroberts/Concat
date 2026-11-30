@@ -7,3 +7,7 @@ var signalSources: [DispatchSourceSignal] = []
 
 /// Same reasoning for the one-shot command watchdogs.
 var signalWatchdogs: [DispatchSourceTimer] = []
+
+/// Discard was pressed: the take is removed once it is finished, rather
+/// than handed back.
+var discardTake = false

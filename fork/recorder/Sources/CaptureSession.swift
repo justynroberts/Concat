@@ -433,6 +433,11 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate {
         meta["droppedFrames"] = droppedFrames
         writeJSON(meta, to: options.outputDir + "/meta.json")
 
+        if discardTake {
+            try? FileManager.default.removeItem(atPath: options.outputDir)
+            emit(["event": "discarded", "dir": options.outputDir])
+            exit(0)
+        }
         emit([
             "event": "stopped",
             "dir": options.outputDir,
