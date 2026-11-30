@@ -1363,6 +1363,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_hover_ended(on_lanes!(|state| {
         state.handle(Msg::Timeline(TimelineMsg::HoverEnded));
     }));
+    editor.on_add_typed_track(on_window!(|state, kind: i32| {
+        state.add_typed_lane(kind);
+    }));
     editor.on_add_track(on_window!(|state, bottom: bool| {
         state.apply(Command::AddTrack { bottom });
     }));

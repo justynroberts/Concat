@@ -13,6 +13,7 @@ impl Studio {
         let name = info.name.clone();
         let began = std::time::Instant::now();
         let opened = self.open_project_timed(info);
+        self.load_lane_types();
         match &opened {
             Ok(()) => {
                 if self.session.is_some() {

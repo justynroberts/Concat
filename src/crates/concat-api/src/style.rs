@@ -285,7 +285,7 @@ fn add_marked(
     name: &str,
     style: Value,
 ) -> Result<Option<String>, String> {
-    let lane = family_lane(&editor.model(), kind);
+    let lane = kind_lane(editor, kind);
     let made = editor.apply(json!({ "op": "addShapeClip", "start": start, "duration": duration,
         "name": name, "trackId": lane, "above": lane.is_none(), "style": style }))?;
     if let (Some(clip), None) = (&made, &lane) {
@@ -306,6 +306,27 @@ fn is_special(name: &str) -> bool {
                     .and_then(|rest| rest.strip_prefix(' '))
                     .is_some_and(|number| number.parse::<u32>().is_ok())
         })
+}
+
+/// What the project's lanes were made for, from lanes.json beside it:
+/// lane id to kind ("Camera", "Zoom", "General"...).
+fn typed_lanes(editor: &dyn Editor) -> std::collections::HashMap<String, String> {
+    std::fs::read_to_string(editor.folder().join("lanes.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// The lane for clips of `kind`: the one such a clip is on, or an empty lane
+/// made for that kind.
+fn kind_lane(editor: &dyn Editor, kind: &str) -> Option<String> {
+    let model = editor.model();
+    family_lane(&model, kind).or_else(|| {
+        typed_lanes(editor)
+            .into_iter()
+            .find(|(lane, given)| given == kind && model.lanes.iter().any(|(id, _)| id.to_string() == *lane))
+            .map(|(lane, _)| lane)
+    })
 }
 
 /// Whether `clip` shares its lane with a specialist clip.
@@ -658,7 +679,7 @@ fn background_clip(editor: &mut dyn Editor, style: &TakeStyle, frame: (u32, u32)
     if length <= 0.0 || style.background < 2 {
         return Ok(());
     }
-    let lane = family_lane(&editor.model(), "Background");
+    let lane = kind_lane(editor, "Background");
     let made = if style.background == 2 {
         editor.apply(json!({ "op": "addShapeClip", "start": 0.0, "duration": length,
             "name": "Background", "trackId": lane, "above": false,
@@ -802,10 +823,12 @@ pub fn restyle(editor: &mut dyn Editor, file: &mut TakeFile) -> Result<(), Strin
             .iter()
             .map(|(_, item)| item.lane.to_string())
             .collect();
+        let typed = typed_lanes(editor);
         let empty: Vec<String> = model
             .lanes
             .iter()
             .filter(|(id, lane)| lane.sequence == showing && !held.contains(&id.to_string()))
+            .filter(|(id, _)| !typed.contains_key(&id.to_string()))
             .map(|(id, _)| id.to_string())
             .collect();
         for lane in empty {
@@ -989,7 +1012,7 @@ fn lay_out(
         // The pointer, over the part of the screen shown, on the pointer
         // lane, or a lane of its own above everything for the first.
         let lane = lane_of(&editor.model(), "Pointer")
-            .or_else(|| family_lane(&editor.model(), "Pointer"));
+            .or_else(|| kind_lane(editor, "Pointer"));
         let lane_given = lane.is_some();
         if let Some(pointer) = place(editor, &picture, screen.start, lane)? {
             if !lane_given {

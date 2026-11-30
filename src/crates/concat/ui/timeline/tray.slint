@@ -103,6 +103,7 @@ component MenuItem inherits Rectangle {
 // https://github.com/slint-ui/slint/issues/7322
 component AddMenu inherits Rectangle {
     callback add-track(bottom: bool);
+    callback add-typed-track(kind: int);
 
     width: 26px;
     height: 26px;
@@ -120,7 +121,7 @@ component AddMenu inherits Rectangle {
         x: 0;
         y: root.height + 4px;
         width: 168px;
-        height: 2 * root.row-h + 8px;
+        height: 8 * root.row-h + 9px;
         close-policy: close-on-click-outside;
 
         Rectangle {
@@ -135,18 +136,19 @@ component AddMenu inherits Rectangle {
 
                 MenuItem {
                     text: I18n.t("tray.addTrackTop");
-                    clicked => {
-                        list.close();
-                        root.add-track(false);
-                    }
+                    clicked => { list.close(); root.add-track(false); }
                 }
                 MenuItem {
                     text: I18n.t("tray.addTrackBottom");
-                    clicked => {
-                        list.close();
-                        root.add-track(true);
-                    }
+                    clicked => { list.close(); root.add-track(true); }
                 }
+                Rectangle { height: 1px; background: Theme.line; }
+                MenuItem { text: I18n.t("lane.screen"); trailing: Glyph.full-screen; clicked => { list.close(); root.add-typed-track(2); } }
+                MenuItem { text: I18n.t("lane.camera"); trailing: Glyph.circle-play; clicked => { list.close(); root.add-typed-track(3); } }
+                MenuItem { text: I18n.t("lane.pointer"); trailing: Glyph.pointer; clicked => { list.close(); root.add-typed-track(4); } }
+                MenuItem { text: I18n.t("lane.clicks"); trailing: Glyph.mask-circle; clicked => { list.close(); root.add-typed-track(5); } }
+                MenuItem { text: I18n.t("lane.zoom"); trailing: Glyph.search; clicked => { list.close(); root.add-typed-track(6); } }
+                MenuItem { text: I18n.t("lane.background"); trailing: Glyph.image; clicked => { list.close(); root.add-typed-track(7); } }
             }
         }
     }
@@ -215,6 +217,7 @@ export component TimelineTray inherits Rectangle {
     callback record-voiceover();
     /// Add a lane: on top of the stack, or with `bottom` under it.
     callback add-track(bottom: bool);
+    callback add-typed-track(kind: int);
     callback fit();
     callback zoom(factor: float);
     callback meters-shown-changed(on: bool);
@@ -239,6 +242,7 @@ export component TimelineTray inherits Rectangle {
 
         AddMenu {
             add-track(bottom) => { root.add-track(bottom); }
+            add-typed-track(kind) => { root.add-typed-track(kind); }
         }
 
         Divider { }

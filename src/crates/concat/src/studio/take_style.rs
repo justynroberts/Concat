@@ -178,7 +178,19 @@ impl Studio {
     /// What `lane` is for, by what is on it, leaving out the clips in
     /// `ignoring` (those being moved).
     pub(crate) fn lane_kind(&self, lane: LaneId, ignoring: &[ItemId]) -> LaneKind {
-        let mut kind = LaneKind::Empty;
+        let mut kind = match self.lane_types.get(&lane.to_string()).map(String::as_str) {
+            Some("General") | None => LaneKind::Empty,
+            Some(given) => match SPECIALIST.iter().find(|kind| **kind == given) {
+                Some(kind) => LaneKind::Special(kind),
+                None => LaneKind::Empty,
+            },
+        };
+        if self.lane_types.get(&lane.to_string()).is_some_and(|given| given == "General") {
+            kind = LaneKind::General;
+        }
+        if let LaneKind::Special(_) = kind {
+            return kind;
+        }
         for (id, item) in doc_view::on_lane(self.committed(), lane) {
             if ignoring.contains(&id) {
                 continue;
@@ -200,6 +212,62 @@ impl Studio {
             LaneKind::Empty => true,
             LaneKind::General => wanted.is_none(),
             LaneKind::Special(kind) => wanted == Some(kind),
+        }
+    }
+
+    /// The lanes.json beside the open project, read: what its lanes were made for.
+    pub(crate) fn load_lane_types(&mut self) {
+        self.lane_types = self
+            .session
+            .as_ref()
+            .and_then(|session| std::fs::read_to_string(Path::new(session.path()).join("lanes.json")).ok())
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+    }
+
+    fn save_lane_types(&self) {
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let path = Path::new(session.path()).join("lanes.json");
+        match serde_json::to_string_pretty(&self.lane_types) {
+            Ok(text) => {
+                if let Err(error) = std::fs::write(&path, text) {
+                    log::warn!("lanes: could not write {}: {error}", path.display());
+                }
+            }
+            Err(error) => log::warn!("lanes: {error}"),
+        }
+    }
+
+    /// A new lane made for one kind: 0 general at the top, 1 general at the
+    /// bottom, then Screen, Camera, Pointer, Click, Zoom and Background (at
+    /// the bottom, under everything).
+    pub fn add_typed_lane(&mut self, kind: i32) {
+        let named = match kind {
+            2 => "Screen",
+            3 => "Camera",
+            4 => "Pointer",
+            5 => "Click",
+            6 => "Zoom",
+            7 => "Background",
+            _ => "General",
+        };
+        let bottom = kind == 1 || kind == 7;
+        let before: std::collections::HashSet<String> = doc_view::lanes(self.committed())
+            .iter()
+            .map(|lane| lane.to_string())
+            .collect();
+        self.apply(Command::AddTrack { bottom });
+        let made = doc_view::lanes(self.committed())
+            .iter()
+            .map(|lane| lane.to_string())
+            .find(|lane| !before.contains(lane));
+        if let Some(lane) = made {
+            self.lane_types.insert(lane.clone(), named.to_owned());
+            // Opened, so it can be dropped on at once.
+            self.lanes.lane_view.entry(lane).or_default().collapsed = false;
+            self.save_lane_types();
         }
     }
 }

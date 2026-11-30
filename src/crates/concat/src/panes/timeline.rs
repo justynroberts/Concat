@@ -44,7 +44,8 @@ impl Default for LaneView {
         Self {
             locked: false,
             size: TrackSize::Auto,
-            collapsed: false,
+            // FinCut: lanes start folded, for a clear stack.
+            collapsed: true,
         }
     }
 }

@@ -215,6 +215,31 @@ component MoreMenu inherits Rectangle {
 }
 
 component Header inherits Rectangle {
+    /// The mark for a lane's kind.
+    pure function lane-glyph(kind: string) -> Glyph {
+        return kind == "screen" ? Glyph.full-screen
+            : kind == "camera" ? Glyph.circle-play
+            : kind == "pointer" ? Glyph.pointer
+            : kind == "clicks" ? Glyph.mask-circle
+            : kind == "zoom" ? Glyph.search
+            : kind == "background" ? Glyph.image
+            : kind == "video" ? Glyph.film
+            : kind == "images" ? Glyph.image
+            : kind == "audio" ? Glyph.music
+            : kind == "titles" ? Glyph.text-mark
+            : kind == "shapes" ? Glyph.shapes
+            : kind == "effects" ? Glyph.sparkle
+            : kind == "captions" ? Glyph.captions
+            : kind == "general" || kind == "mixed" ? Glyph.rows
+            : Glyph.none;
+    }
+
+    /// Specialist lanes are tinted cyan, general ones plain.
+    pure function lane-tint(kind: string) -> brush {
+        return (kind == "screen" || kind == "camera" || kind == "pointer" || kind == "clicks"
+            || kind == "zoom" || kind == "background") ? #3ad3e6 : Theme.fg-muted;
+    }
+
     in property <TrackData> track;
     in property <bool> removable;
 
@@ -246,6 +271,12 @@ component Header inherits Rectangle {
                 size: 12px;
                 tint: Theme.fg;
             }
+            if root.lane-glyph(root.track.kind) != Glyph.none: Icon {
+                y: (parent.height - self.height) / 2;
+                glyph: root.lane-glyph(root.track.kind);
+                size: 12px;
+                tint: root.lane-tint(root.track.kind);
+            }
             Text {
                 text: root.track.label != "" ? root.track.label : I18n.t("trackHeader.lane");
                 color: Theme.fg-muted;
@@ -257,8 +288,16 @@ component Header inherits Rectangle {
         }
     }
 
-    if !root.track.collapsed && root.track.label != "" && root.height >= 40px: Text {
+    if !root.track.collapsed && root.lane-glyph(root.track.kind) != Glyph.none && root.height >= 40px: Icon {
         x: 10px;
+        y: root.height - self.height - 7px;
+        glyph: root.lane-glyph(root.track.kind);
+        size: 12px;
+        tint: root.lane-tint(root.track.kind);
+    }
+
+    if !root.track.collapsed && root.track.label != "" && root.height >= 40px: Text {
+        x: root.lane-glyph(root.track.kind) != Glyph.none ? 28px : 10px;
         y: root.height - self.height - 6px;
         width: root.width - 20px;
         text: root.track.label;

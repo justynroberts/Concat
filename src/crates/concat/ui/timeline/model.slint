@@ -81,6 +81,10 @@ export struct TrackData {
     label: string,
     /// Folded to a thin strip, its clips still there, for a clearer stack.
     collapsed: bool,
+    /// What the lane is for, as a word: screen, camera, pointer, clicks,
+    /// zoom, background, video, audio, titles, shapes, effects, captions,
+    /// images, mixed, general, or empty. Its header wears the matching mark.
+    kind: string,
 }
 
 /// A media item's filmstrip and the window of it one clip shows.

@@ -275,7 +275,14 @@ impl Studio {
                         !matches!(self.kind(clip), Kind::Audio | Kind::SoundLayer)
                     });
                     let shows_eye = !lane.visible || pictured || empty;
-                    let label = self.lane_label(doc, id, lane.captions.is_some());
+                    let label_key = self.lane_key(doc, id, lane.captions.is_some());
+                    let label = if label_key.is_empty() {
+                        String::new()
+                    } else {
+                        lane_word(label_key)
+                    };
+                    // The lane's kind, for the mark its header wears.
+                    let kind_word = label_key.strip_prefix("lane.").unwrap_or("");
                     let row = TrackData {
                         id: key.as_str().into(),
                         visible: lane.visible,
@@ -287,6 +294,7 @@ impl Studio {
                         shows_eye,
                         label: label.as_str().into(),
                         collapsed: self.lane_collapsed(&key),
+                        kind: kind_word.into(),
                     };
                     top += height;
                     row
@@ -689,14 +697,23 @@ impl Studio {
 impl Studio {
     /// What a lane holds, in a word or two: a recording's own lanes by the
     /// name their clips share, any other by the kind its clips are.
-    fn lane_label(&self, doc: &Doc, lane: LaneId, captions: bool) -> String {
-        use crate::i18n::t;
+    fn lane_key(&self, doc: &Doc, lane: LaneId, captions: bool) -> &'static str {
         if captions {
-            return t("lane.captions");
+            return "lane.captions";
         }
         let clips: Vec<_> = doc_view::on_lane(doc, lane).collect();
         if clips.is_empty() {
-            return String::new();
+            // An empty lane says what it was made for, when it was given a kind.
+            return match self.lane_types.get(&lane.to_string()).map(String::as_str) {
+                Some("Screen") => "lane.screen",
+                Some("Camera") => "lane.camera",
+                Some("Pointer") => "lane.pointer",
+                Some("Click") => "lane.clicks",
+                Some("Zoom") => "lane.zoom",
+                Some("Background") => "lane.background",
+                Some(_) => "lane.general",
+                None => "",
+            };
         }
         // A recording's own clips, the first's plainly and the rest by
         // number: "Camera", "Camera 2".
@@ -711,45 +728,69 @@ impl Studio {
             })
         };
         if named("Camera") {
-            return t("lane.camera");
+            return "lane.camera";
         }
         if named("Pointer") {
-            return t("lane.pointer");
+            return "lane.pointer";
         }
         if named("Screen") || named("screen.mp4") {
-            return t("lane.screen");
+            return "lane.screen";
         }
         if named("Click") {
-            return t("lane.clicks");
+            return "lane.clicks";
         }
         if named("Zoom") {
-            return t("lane.zoom");
+            return "lane.zoom";
         }
         if named("Background") {
-            return t("lane.background");
+            return "lane.background";
         }
         let kinds: Vec<Kind> = clips.iter().map(|(_, clip)| self.kind(clip)).collect();
         let all = |kind: Kind| kinds.iter().all(|each| *each == kind);
         if all(Kind::Image) {
-            t("lane.images")
+            "lane.images"
         } else if kinds
             .iter()
             .all(|each| matches!(each, Kind::Video | Kind::Image))
         {
-            t("lane.video")
+            "lane.video"
         } else if kinds
             .iter()
             .all(|each| matches!(each, Kind::Audio | Kind::SoundLayer))
         {
-            t("lane.audio")
+            "lane.audio"
         } else if all(Kind::Text) {
-            t("lane.titles")
+            "lane.titles"
         } else if all(Kind::Shape) {
-            t("lane.shapes")
+            "lane.shapes"
         } else if all(Kind::Layer) {
-            t("lane.effects")
+            "lane.effects"
         } else {
-            t("lane.mixed")
+            "lane.mixed"
         }
+    }
+}
+
+/// A lane's word by its key, each said through `t` so the locale inventory
+/// keeps it.
+fn lane_word(key: &str) -> String {
+    use crate::i18n::t;
+    match key {
+        "lane.audio" => t("lane.audio"),
+        "lane.background" => t("lane.background"),
+        "lane.camera" => t("lane.camera"),
+        "lane.captions" => t("lane.captions"),
+        "lane.clicks" => t("lane.clicks"),
+        "lane.effects" => t("lane.effects"),
+        "lane.general" => t("lane.general"),
+        "lane.images" => t("lane.images"),
+        "lane.mixed" => t("lane.mixed"),
+        "lane.pointer" => t("lane.pointer"),
+        "lane.screen" => t("lane.screen"),
+        "lane.shapes" => t("lane.shapes"),
+        "lane.titles" => t("lane.titles"),
+        "lane.video" => t("lane.video"),
+        "lane.zoom" => t("lane.zoom"),
+        _ => String::new(),
     }
 }

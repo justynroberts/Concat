@@ -1050,6 +1050,9 @@ pub struct Studio {
     pub session: Option<Session>,
     /// The AI page: Claude, and the project it has while it has it.
     pub ai: crate::ai::Ai,
+    /// What each lane was made for, by lane id, when it was given a kind:
+    /// kept beside the project in lanes.json.
+    pub lane_types: HashMap<String, String>,
     /// A copy of the document a gesture is changing. `doc()` reads it
     /// while it exists; a command replaces it.
     pub echo: Option<Doc>,
@@ -2957,6 +2960,7 @@ impl Studio {
             library: Default::default(),
             session: None,
             ai: crate::ai::Ai::default(),
+            lane_types: HashMap::new(),
             echo: None,
             document: Document::default(),
             dirty: false,
