@@ -41,6 +41,11 @@ pub struct TakeEntry {
     pub folder: String,
     /// Where on the timeline it starts, in seconds.
     pub at: f64,
+    /// The zoom choices (on, amount, pace) its Zoom clips were made for.
+    /// While they still hold, those clips are the zooms, moved, trimmed or
+    /// deleted as someone left them; a different choice plans them afresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zooms: Option<[usize; 3]>,
 }
 
 impl TakeFile {
@@ -51,6 +56,7 @@ impl TakeFile {
             vec![TakeEntry {
                 folder: self.take.clone(),
                 at: 0.0,
+                zooms: None,
             }]
         } else {
             self.takes.clone()
@@ -235,6 +241,59 @@ fn named(model: &Model, name: &str) -> Vec<String> {
         .collect()
 }
 
+/// The lane a clip of the family `kind` is on: "Click", "Click 2" and so on.
+fn family_lane(model: &Model, kind: &str) -> Option<String> {
+    model
+        .items
+        .iter()
+        .find(|(_, item)| {
+            item.name == kind
+                || item
+                    .name
+                    .strip_prefix(kind)
+                    .and_then(|rest| rest.strip_prefix(' '))
+                    .is_some_and(|number| number.parse::<u32>().is_ok())
+        })
+        .map(|(_, item)| item.lane.to_string())
+}
+
+/// Where each clip called `name` lies, in seconds: its id, start and end.
+fn spans(model: &Model, name: &str) -> Vec<(String, f64, f64)> {
+    let mut found: Vec<_> = model
+        .items
+        .iter()
+        .filter(|(_, item)| item.name == name)
+        .map(|(id, item)| {
+            (
+                id.to_string(),
+                item.start.display_seconds(),
+                (item.start + item.len).display_seconds(),
+            )
+        })
+        .collect();
+    found.sort_by(|a, b| a.1.total_cmp(&b.1));
+    found
+}
+
+/// A clip on the lane of the family `kind`, or on a lane of its own above
+/// everything for the family's first. Its id.
+fn add_marked(
+    editor: &mut dyn Editor,
+    kind: &str,
+    start: f64,
+    duration: f64,
+    name: &str,
+    style: Value,
+) -> Result<Option<String>, String> {
+    let lane = family_lane(&editor.model(), kind);
+    let made = editor.apply(json!({ "op": "addShapeClip", "start": start, "duration": duration,
+        "name": name, "trackId": lane, "above": lane.is_none(), "style": style }))?;
+    if let (Some(clip), None) = (&made, &lane) {
+        editor.apply(json!({ "op": "moveClipsToNewTrack", "moves": [{ "clipId": clip, "start": start }] }))?;
+    }
+    Ok(made)
+}
+
 /// The lane the clip called `name` is on.
 fn lane_of(model: &Model, name: &str) -> Option<String> {
     model
@@ -352,13 +411,65 @@ pub fn append(editor: &mut dyn Editor, folder: &Path) -> Result<(), String> {
     entries.push(TakeEntry {
         folder: folder.to_string_lossy().into_owned(),
         at,
+        zooms: None,
     });
     if file.take.is_empty() {
         file.take = entries[0].folder.clone();
     }
     file.takes = entries;
-    restyle(editor, &file)?;
+    restyle(editor, &mut file)?;
     write(&project, &file)
+}
+
+/// The zoom shots the Zoom clips at `spans` say, each taking its target
+/// from the planned shot it overlaps most, or lies nearest: a clip moved
+/// or trimmed keeps what it zooms on, and one added by hand borrows it.
+fn shots_of(
+    spans: &[(String, f64, f64)],
+    at: f64,
+    duration: f64,
+    planned: &[concat_take::Segment],
+    zoom: &ZoomSettings,
+    source: (f64, f64),
+) -> Vec<concat_take::Segment> {
+    let mut shots: Vec<concat_take::Segment> = spans
+        .iter()
+        .filter_map(|(_, start, end)| {
+            let (start, end) = ((start - at).max(0.0), (end - at).min(duration));
+            if end - start < 0.1 {
+                return None;
+            }
+            let overlap = |shot: &concat_take::Segment| end.min(shot.end) - start.max(shot.start);
+            let middle = (start + end) / 2.0;
+            let distance = |shot: &concat_take::Segment| ((shot.start + shot.end) / 2.0 - middle).abs();
+            let like = planned
+                .iter()
+                .filter(|shot| overlap(shot) > 0.0)
+                .max_by(|a, b| overlap(a).total_cmp(&overlap(b)))
+                .or_else(|| planned.iter().min_by(|a, b| distance(a).total_cmp(&distance(b))))
+                .copied()
+                .unwrap_or(concat_take::Segment {
+                    start,
+                    end,
+                    ease_in: zoom.ease_in,
+                    ease_out: zoom.ease_out,
+                    scale: zoom.max_scale,
+                    x: source.0 / 2.0,
+                    y: source.1 / 2.0,
+                    follow: zoom.follow,
+                });
+            let half = (end - start) / 2.0;
+            Some(concat_take::Segment {
+                start,
+                end,
+                ease_in: like.ease_in.min(half),
+                ease_out: like.ease_out.min(half),
+                ..like
+            })
+        })
+        .collect();
+    shots.sort_by(|a, b| a.start.total_cmp(&b.start));
+    shots
 }
 
 fn first_mask(model: &Model, clip: &str) -> Option<String> {
@@ -510,8 +621,12 @@ pub fn annotate(editor: &mut dyn Editor, kind: &str, at: f64) -> Result<Option<S
 /// Lays every recording in the project out again in its style. The clips
 /// a style manages are found by name: each recording's screen, pointer,
 /// click rings and camera.
-pub fn restyle(editor: &mut dyn Editor, file: &TakeFile) -> Result<(), String> {
-    let style = &file.style;
+pub fn restyle(editor: &mut dyn Editor, file: &mut TakeFile) -> Result<(), String> {
+    if file.takes.is_empty() {
+        file.takes = file.entries();
+    }
+    let style = file.style;
+    let style = &style;
     let place_in = timeline(&editor.model());
 
     // The background, behind everything.
@@ -544,7 +659,7 @@ pub fn restyle(editor: &mut dyn Editor, file: &TakeFile) -> Result<(), String> {
         editor.apply(json!({ "op": "removeClips", "clipIds": old, "ripple": false }))?;
     }
 
-    for (index, entry) in entries.iter().enumerate() {
+    for (index, entry) in file.takes.iter_mut().enumerate() {
         lay_out(editor, index, entry, style, place_in.frame)?;
     }
 
@@ -576,7 +691,7 @@ pub fn restyle(editor: &mut dyn Editor, file: &TakeFile) -> Result<(), String> {
 fn lay_out(
     editor: &mut dyn Editor,
     index: usize,
-    entry: &TakeEntry,
+    entry: &mut TakeEntry,
     style: &TakeStyle,
     frame: (u32, u32),
 ) -> Result<(), String> {
@@ -600,8 +715,42 @@ fn lay_out(
     };
     let (meta, input) = concat_take::read(&take)?;
     let (zoom, cursor, layout) = settings(style);
-    let plan = concat_take::plan_laid(&meta, &input, &zoom, &cursor, &layout, frame.0, frame.1);
     let at = entry.at;
+
+    // The zooms: the Zoom clips as they were left, while the choices they
+    // were made for hold; otherwise planned afresh and their clips made again.
+    let wanted = [style.zoom, style.zoom_amount, style.zoom_pace];
+    let zoom_name = format!("Zoom{tag}");
+    let markers = spans(&editor.model(), &zoom_name);
+    let kept_zooms = entry.zooms == Some(wanted);
+    let shots = if kept_zooms {
+        let source = (f64::from(meta.width), f64::from(meta.height));
+        let planned = concat_take::segments(&input, &zoom, source, meta.duration);
+        Some(shots_of(&markers, at, meta.duration, &planned, &zoom, source))
+    } else {
+        if !markers.is_empty() {
+            let ids: Vec<&String> = markers.iter().map(|(id, _, _)| id).collect();
+            editor.apply(json!({ "op": "removeClips", "clipIds": ids, "ripple": false }))?;
+        }
+        None
+    };
+    let plan = concat_take::plan_shots(
+        &meta, &input, &zoom, &cursor, &layout, frame.0, frame.1, shots,
+    );
+    if !kept_zooms {
+        let mut free = at;
+        for shot in &plan.segments {
+            let start = (at + shot.start).max(free);
+            let end = at + shot.end.min(plan.duration);
+            if end - start < 0.1 {
+                continue;
+            }
+            add_marked(editor, "Zoom", start, end - start, &zoom_name, json!({
+                "kind": "square", "width": 0.001, "height": 0.001, "fill": "", "stroke": "" }))?;
+            free = end;
+        }
+        entry.zooms = Some(wanted);
+    }
 
     // The screen: its keys drawn again, and the frame it is seen through.
     let mut commands = Vec::new();
@@ -674,14 +823,22 @@ fn lay_out(
         batch(editor, commands)?;
     }
     if style.click_rings == 1 {
-        for ring in &plan.rings {
-            let start = at + ring.time.min((plan.duration - 0.45).max(0.0));
-            let made = editor.apply(
-                json!({ "op": "addShapeClip", "start": start, "duration": 0.45,
-                "name": format!("Click{tag}"), "above": true,
-                "style": { "kind": "circle", "width": 0.05 * ring.zoom, "fill": "",
-                           "stroke": "#ffb340", "strokeWidth": 0.006 } }),
-            )?;
+        // Each ring until the next click at most, so they share one lane.
+        let starts: Vec<f64> = plan
+            .rings
+            .iter()
+            .map(|ring| at + ring.time.min((plan.duration - 0.45).max(0.0)))
+            .collect();
+        for (number, ring) in plan.rings.iter().enumerate() {
+            let start = starts[number];
+            let next = starts.get(number + 1).copied().unwrap_or(f64::MAX);
+            let duration = (next - start).min(0.45);
+            if duration < 0.08 {
+                continue;
+            }
+            let made = add_marked(editor, "Click", start, duration, &format!("Click{tag}"), json!({
+                "kind": "circle", "width": 0.05 * ring.zoom, "fill": "",
+                "stroke": "#ffb340", "strokeWidth": 0.006 }))?;
             if let Some(clip) = made {
                 editor.apply(json!({ "op": "batch", "commands": [
                     { "op": "setClipTransform", "clipId": clip, "offsetX": ring.x, "offsetY": ring.y },

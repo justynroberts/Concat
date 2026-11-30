@@ -177,7 +177,7 @@ impl Api {
             file.style = style;
         }
         let mut editor = ApiEditor { api: self, path };
-        crate::style::restyle(&mut editor, &file).map_err(ApiError::failed)?;
+        crate::style::restyle(&mut editor, &mut file).map_err(ApiError::failed)?;
         crate::style::write(&folder, &file).map_err(ApiError::failed)?;
         Ok(crate::view_of(self.session(path)?, None))
     }

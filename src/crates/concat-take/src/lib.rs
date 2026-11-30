@@ -159,12 +159,29 @@ pub fn plan_laid(
     width: u32,
     height: u32,
 ) -> Plan {
+    plan_shots(meta, input, zoom, cursor, layout, width, height, None)
+}
+
+/// [`plan_laid`] through the zoom `shots` given, when they are, rather
+/// than those the input calls for: zooms someone has moved, trimmed or
+/// deleted by hand.
+#[allow(clippy::too_many_arguments)]
+pub fn plan_shots(
+    meta: &Meta,
+    input: &Input,
+    zoom: &ZoomSettings,
+    cursor: &CursorSettings,
+    layout: &Layout,
+    width: u32,
+    height: u32,
+    shots: Option<Vec<Segment>>,
+) -> Plan {
     let pad = layout.fill.clamp(0.3, 1.0);
     let source = (f64::from(meta.width), f64::from(meta.height));
     let (frame_w, frame_h) = (f64::from(width.max(1)), f64::from(height.max(1)));
     let duration = meta.duration.max(0.001);
     let track = CursorTrack::new(input, duration, cursor);
-    let shots = segments(input, zoom, source, duration);
+    let shots = shots.unwrap_or_else(|| segments(input, zoom, source, duration));
     let camera = Camera::new(
         &shots,
         zoom.smoothing,

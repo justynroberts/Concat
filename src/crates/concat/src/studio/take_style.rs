@@ -64,7 +64,7 @@ impl Studio {
             .take_file()
             .ok_or("this project was not made from a recording")?;
         file.style = look;
-        style::restyle(&mut Window { studio: self }, &file)?;
+        style::restyle(&mut Window { studio: self }, &mut file)?;
         self.flush_commit();
         let folder = self
             .session
