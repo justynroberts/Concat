@@ -54,7 +54,7 @@ impl Studio {
     /// project that is not a recording.
     pub fn take_file(&self) -> Option<style::TakeFile> {
         let session = self.session.as_ref()?;
-        style::read(Path::new(session.path()))
+        style::read(Path::new(session.path())).or_else(|| style::infer(self.committed()))
     }
 
     /// Lays the recording out again in `look`, as one undo step, and keeps
@@ -73,6 +73,15 @@ impl Studio {
             .map(|session| PathBuf::from(session.path()))
             .unwrap_or_default();
         style::write(&folder, &file)
+    }
+
+    /// One of DemoDog's annotations at the playhead, selected so it can be
+    /// moved and sized in the preview at once.
+    pub fn annotate_take(&mut self, kind: &str) -> Result<(), String> {
+        let at = f64::from(self.playhead);
+        style::annotate(&mut Window { studio: self }, kind, at)?;
+        self.flush_commit();
+        Ok(())
     }
 
     /// The clip whose sound a recording's captions are heard from: the

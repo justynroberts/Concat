@@ -111,6 +111,8 @@ fn gradient(index: usize) -> Option<(&'static str, &'static [u8])> {
 /// The pointer's pictures: an arrow whose tip is the picture's centre.
 const POINTER_DARK: &[u8] = include_bytes!("pointer.png");
 const POINTER_LIGHT: &[u8] = include_bytes!("pointer-light.png");
+/// The focus: the frame dimmed, with a clear hole in its middle.
+const FOCUS: &[u8] = include_bytes!("focus.png");
 
 /// What the style is laid out on: the open project.
 pub trait Editor {
@@ -129,6 +131,23 @@ pub trait Editor {
 pub fn read(project: &Path) -> Option<TakeFile> {
     let text = std::fs::read_to_string(project.join("take.json")).ok()?;
     serde_json::from_str(&text).ok()
+}
+
+/// The take a project was made from when it has no `take.json`: a
+/// recording made before styles were kept. Its screen's file sits in the
+/// take's folder, beside the events and the geometry.
+pub fn infer(model: &Model) -> Option<TakeFile> {
+    model.media.iter().find_map(|(_, media)| {
+        let file = Path::new(&media.path);
+        let folder = file.parent()?;
+        (file.file_name()? == "screen.mp4"
+            && folder.join("events.jsonl").is_file()
+            && folder.join("meta.json").is_file())
+        .then(|| TakeFile {
+            take: folder.to_string_lossy().into_owned(),
+            style: TakeStyle::default(),
+        })
+    })
 }
 
 /// Writes `take.json` into a project's folder.
@@ -249,6 +268,76 @@ fn batch(editor: &mut dyn Editor, commands: Vec<Value>) -> Result<(), String> {
         editor.apply(json!({ "op": "batch", "commands": chunk }))?;
     }
     Ok(())
+}
+
+/// DemoDog's annotations, by name.
+pub const ANNOTATIONS: [&str; 5] = ["arrow", "box", "highlight", "focus", "hide"];
+
+/// One of DemoDog's annotations at `at` seconds, for three seconds, in the
+/// middle of the frame, to be moved and sized in the preview: an arrow, a
+/// box round something, a highlighter's stripe, a focus that dims all but
+/// one area, or a solid box over something that should not be seen. Its clip.
+pub fn annotate(editor: &mut dyn Editor, kind: &str, at: f64) -> Result<Option<String>, String> {
+    let at = at.max(0.0);
+    let shape = |name: &str, style: Value| json!({ "op": "addShapeClip", "start": at, "duration": 3.0, "name": name, "above": true, "style": style });
+    let made = match kind {
+        "arrow" => editor.apply(shape(
+            "Arrow",
+            json!({
+            "kind": "arrow", "width": 0.28, "stroke": "#ff3b45", "strokeWidth": 0.014, "fill": "",
+            "endHead": "arrow" }),
+        ))?,
+        "box" => editor.apply(shape(
+            "Box",
+            json!({
+            "kind": "square", "width": 0.42, "height": 0.24, "fill": "", "stroke": "#ffb340",
+            "strokeWidth": 0.008, "cornerRadius": 0.06 }),
+        ))?,
+        "highlight" => editor.apply(shape(
+            "Highlight",
+            json!({
+            "kind": "square", "width": 0.5, "height": 0.07, "fill": "#ffe03a66", "stroke": "",
+            "cornerRadius": 0.2 }),
+        ))?,
+        "focus" => {
+            // The frame dimmed with a clear hole in the middle: a picture
+            // three frames wide, so moving it moves the hole and scaling it
+            // sizes the hole, and the dimming still reaches every edge.
+            let picture = kept(editor, "focus.png", FOCUS)?;
+            let made = editor
+                .apply(json!({ "op": "addClipAtFirstFree", "mediaId": picture, "start": at }))?;
+            if let Some(clip) = &made {
+                editor.apply(json!({ "op": "moveClipsToNewTrack", "moves": [{ "clipId": clip, "start": at }] }))?;
+                editor.apply(json!({ "op": "trimClip", "clipId": clip, "edge": "end", "delta": 3.0 - 5.0, "ripple": false }))?;
+                editor.apply(json!({ "op": "batch", "commands": [
+                    { "op": "setClipTransform", "clipId": clip, "scale": 3.0 },
+                    { "op": "updateClip", "clipId": clip, "patch": { "name": "Focus" } },
+                ] }))?;
+            }
+            made
+        }
+        "hide" | "blur" => editor.apply(shape(
+            "Hide",
+            json!({
+            // Over what should not be seen: an address, a key, a name.
+            "kind": "square", "width": 0.42, "height": 0.08, "fill": "#24262c",
+            "stroke": "#ffffff26", "strokeWidth": 0.003, "cornerRadius": 0.3 }),
+        ))?,
+        other => {
+            return Err(format!(
+                "{other:?} is no annotation: one of {}",
+                ANNOTATIONS.join(", ")
+            ));
+        }
+    };
+    if let Some(clip) = &made {
+        editor.apply(
+            json!({ "op": "updateClip", "clipId": clip, "patch": { "motion": {
+            "in": { "kind": if kind == "focus" { "fade" } else { "pop" }, "seconds": 0.3 },
+            "out": { "kind": "fade", "seconds": 0.3 } } } }),
+        )?;
+    }
+    Ok(made)
 }
 
 /// Lays the take out again in `style`. The clips it manages are found by

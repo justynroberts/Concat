@@ -310,6 +310,7 @@ export component App inherits Window {
     callback start-style-choose(field: int, value: int);
     callback start-style-close();
     callback start-style-captions();
+    callback start-style-annotate(kind: string);
     callback start-open-recent(path: string);
     callback start-forget-recent(path: string);
     callback start-reveal-recent(path: string);
@@ -955,6 +956,7 @@ export component App inherits Window {
         closed => { root.start-style-close(); }
         choose(field, value) => { root.start-style-choose(field, value); }
         captions => { root.start-style-captions(); }
+        annotate(kind) => { root.start-style-annotate(kind); }
     }
 
     RecordDialog {

@@ -2580,6 +2580,7 @@ export component StyleDialog inherits Modal {
     in property <StartData> data;
     callback choose(field: int, value: int);
     callback captions();
+    callback annotate(kind: string);
 
     open: root.data.style-open;
     title: I18n.t("style.title");
@@ -2645,6 +2646,23 @@ export component StyleDialog inherits Modal {
             StyleRow { label: I18n.t("style.cameraShape"); options: ["Circle", "Rounded", "Square"]; current: root.v[12]; changed(i) => { root.choose(12, i); } }
             StyleRow { label: I18n.t("style.cameraCorner"); options: ["↙", "↘", "↖", "↗"]; current: root.v[13]; changed(i) => { root.choose(13, i); } }
             StyleRow { label: I18n.t("style.cameraSize"); options: ["S", "M", "L"]; current: root.v[14]; changed(i) => { root.choose(14, i); } }
+
+            StyleHeading { text: I18n.t("style.annotate"); }
+            Text {
+                text: I18n.t("style.annotateNote");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Button { label: I18n.t("style.arrow"); clicked => { root.annotate("arrow"); } }
+                Button { label: I18n.t("style.box"); clicked => { root.annotate("box"); } }
+                Button { label: I18n.t("style.highlight"); clicked => { root.annotate("highlight"); } }
+                Button { label: I18n.t("style.focus"); clicked => { root.annotate("focus"); } }
+                Button { label: I18n.t("style.hide"); clicked => { root.annotate("hide"); } }
+            }
 
             StyleHeading { text: I18n.t("style.captions"); }
             HorizontalLayout {

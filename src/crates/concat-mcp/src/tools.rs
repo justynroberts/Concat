@@ -704,6 +704,13 @@ pub fn catalogue() -> Vec<Tool> {
             Raw,
         ),
         method(
+            "take_annotate",
+            "Annotate a recording",
+            "DemoDog's annotations: `kind` is \"arrow\", \"box\" (an outline round something), \"highlight\" (a highlighter's stripe), \"focus\" (the frame dimmed except one area) or \"hide\" (a solid box over an address, a key or a name), for three seconds from `at` seconds, in the middle of the frame. Move and size it with clip_transform, its time with clips_move and clip_trim, like any clip. The new clip's id is `createdId`.",
+            "take.annotate",
+            Summary,
+        ),
+        method(
             "take_style",
             "Style a recording",
             "A recording's look, as DemoDog's panel sets it, for a project made from a take: `style` is { background (0 black, 1 the screen blurred, 2 midnight, 3 dusk, 4 ocean, 5 aurora, 6 violet, 7 ember), padding (0 none to 3 large), corners (0 square, 1 soft, 2 round), zoom (0 off, 1 on), zoomAmount (0 subtle, 1 normal, 2 strong), zoomPace (0 calm, 1 normal, 2 lively), cursorSize (0 small to 3 huge), cursorStyle (0 dark, 1 light), cursorSmoothing (0 none, 1 some, 2 lots), clickRings (0/1), hideStill (0/1, the pointer fades when the hand is still), camera (0 hidden, 1 shown), cameraShape (0 circle, 1 rounded, 2 square), cameraCorner (0 bottom left, 1 bottom right, 2 top left, 3 top right), cameraSize (0 small, 1 medium, 2 large) }. Fields left out keep their defaults. The take is laid out again and the style kept; everything else on the timeline is left alone.",
@@ -1245,6 +1252,10 @@ mod tests {
                 json!({ "display": 1, "fps": 30, "audio": false, "maxWidth": 1920, "camera": "default", "microphone": "default", "countdown": 3 }),
             ),
             ("capture_stop", json!({})),
+            (
+                "take_annotate",
+                json!({ "path": "/tmp/Cut", "kind": "hide", "at": 2.5 }),
+            ),
             (
                 "take_style",
                 json!({ "path": "/tmp/Cut", "style": { "background": 4, "padding": 2, "cameraCorner": 1, "cursorSize": 2 } }),

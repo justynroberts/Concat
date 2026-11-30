@@ -224,6 +224,20 @@ impl crate::style::Editor for ApiEditor<'_> {
 }
 
 impl Api {
+    /// [`crate::Request::TakeAnnotate`].
+    pub fn take_annotate(
+        &mut self,
+        path: &str,
+        kind: &str,
+        at: f64,
+    ) -> Result<EditorView, ApiError> {
+        let mut editor = ApiEditor { api: self, path };
+        let made = crate::style::annotate(&mut editor, kind, at).map_err(ApiError::invalid)?;
+        let mut view = crate::view_of(self.session(path)?, None);
+        view.created_id = made;
+        Ok(view)
+    }
+
     /// [`crate::Request::TakeStyle`]: the recording laid out again in a
     /// new style, kept for next time. Without a style, the one it has.
     pub fn take_style(
@@ -233,6 +247,7 @@ impl Api {
     ) -> Result<EditorView, ApiError> {
         let folder = PathBuf::from(self.session(path)?.path());
         let mut file = crate::style::read(&folder)
+            .or_else(|| crate::style::infer(&self.session(path).ok()?.document()))
             .ok_or_else(|| ApiError::invalid("this project was not made from a recording"))?;
         if let Some(style) = style {
             file.style = style;

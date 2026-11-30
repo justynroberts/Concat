@@ -1005,6 +1005,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_start_style_captions(on_window!(|state| {
         state.handle(Msg::Start(StartMsg::StyleCaptions));
     }));
+    app.on_start_style_annotate(on_window!(|state, kind: SharedString| {
+        state.handle(Msg::Start(StartMsg::StyleAnnotate(kind.to_string())));
+    }));
     app.on_start_open_recent(on_window!(|state, path: SharedString| {
         state.handle(Msg::Start(StartMsg::OpenRecent(path.to_string())));
     }));

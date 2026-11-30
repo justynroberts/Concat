@@ -512,6 +512,19 @@ pub enum Request {
         #[serde(default)]
         style: Option<crate::style::TakeStyle>,
     },
+    /// One of DemoDog's annotations on a project: "arrow", "box",
+    /// "highlight", "focus" (all but one area dimmed) or "hide" (a solid
+    /// box over an area), for three seconds from `at`, in the middle of the frame
+    /// to be moved and sized like any clip.
+    #[serde(rename = "take.annotate")]
+    TakeAnnotate {
+        /// The project folder.
+        path: String,
+        /// Which annotation.
+        kind: String,
+        /// Where it starts, in seconds on the timeline.
+        at: f64,
+    },
     /// Lays a take out on an open project's timeline, already edited: the
     /// screen with a zoom shot wherever the person clicked, scrolled or
     /// came to rest, the pointer redrawn and smoothed on a lane of its

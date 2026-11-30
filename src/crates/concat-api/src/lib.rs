@@ -655,6 +655,7 @@ impl Api {
             Request::CaptureStop => Ok(Reply::Capture(self.capture_stop()?)),
             Request::TakeImport { path, take } => view(self.import_take(&path, &take)?),
             Request::TakeStyle { path, style } => view(self.take_style(&path, style)?),
+            Request::TakeAnnotate { path, kind, at } => view(self.take_annotate(&path, &kind, at)?),
             Request::ExportCancel { job } => {
                 self.cancel(&job)?;
                 Ok(Reply::Done(Done {}))

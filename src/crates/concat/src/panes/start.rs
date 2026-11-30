@@ -63,6 +63,9 @@ pub enum StartMsg {
     StyleChoose(usize, usize),
     /// The style sheet was dismissed.
     StyleClose,
+    /// An annotation, from the style sheet: "arrow", "box", "highlight",
+    /// "focus" or "hide", at the playhead.
+    StyleAnnotate(String),
     /// Captions, from the style sheet: FinCut's captions sheet on the
     /// recording's voice.
     StyleCaptions,
@@ -466,6 +469,13 @@ impl StartPane {
                 }
             }
             StartMsg::StyleClose => self.style_open = false,
+            StartMsg::StyleAnnotate(kind) => {
+                // The sheet steps aside so the annotation can be placed.
+                self.style_open = false;
+                if let Err(error) = studio.annotate_take(&kind) {
+                    studio.notify(&error, true);
+                }
+            }
             StartMsg::StyleCaptions => {
                 self.style_open = false;
                 if let Some(clip) = studio.take_voice_clip() {

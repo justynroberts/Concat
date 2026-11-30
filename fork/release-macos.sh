@@ -4,7 +4,12 @@
 #
 # Cuts a signed, notarised macOS release of this fork, locally.
 #
-#   fork/release-macos.sh [--dry-run] <release-number>
+#   fork/release-macos.sh [--dry-run | --local] <release-number>
+#
+# --local is for trying a build before it is a candidate: built, bundled,
+# signed and smoke-tested as a release is, then installed over
+# /Applications/FinCut.app. No notarisation, no image, nothing published;
+# the tree need not be clean.
 #
 # The fork ships under its own name and icon (TRADEMARK.md): the bundle is
 # FinCut.app, a fork of Concat, with the engine's version and a release
@@ -19,7 +24,9 @@ PROFILE=notarytool
 export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-12.0}
 
 dry=0
+local_only=0
 if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
+if [ "${1:-}" = "--local" ]; then local_only=1; shift; fi
 [ $# -eq 1 ] || { echo "usage: $0 [--dry-run] <release-number>" >&2; exit 2; }
 release=$1
 
@@ -38,13 +45,17 @@ dmg="$out/$NAME-$version-macos-$arch.dmg"
 
 # ── Refuse first ─────────────────────────────────────────────────────────
 say "preflight: $NAME $version ($tag)"
-[ -z "$(git status --porcelain --untracked-files=no)" ] || die "the tree has uncommitted changes"
-git fetch --quiet --tags fork
-if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then die "tag $tag exists"; fi
+if [ "$local_only" = 0 ]; then
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || die "the tree has uncommitted changes"
+  git fetch --quiet --tags fork
+  if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then die "tag $tag exists"; fi
+fi
 identity=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
 [ -n "$identity" ] || die "no Developer ID Application identity in the keychain"
-xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 \
-  || die "the notarytool keychain profile '$PROFILE' does not answer"
+if [ "$local_only" = 0 ]; then
+  xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 \
+    || die "the notarytool keychain profile '$PROFILE' does not answer"
+fi
 for tool in dylibbundler rsvg-convert iconutil swiftc; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
@@ -133,6 +144,17 @@ restore() { [ -d "$ffmpeg.aside" ] && mv "$ffmpeg.aside" "$ffmpeg"; rm -rf "$pro
 trap restore EXIT
 scripts/ci/smoke-macos.sh "$probe/$NAME.app"
 restore; trap - EXIT
+
+if [ "$local_only" = 1 ]; then
+  say "install"
+  osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
+  sleep 2
+  pkill -f "/Applications/$NAME.app/Contents/MacOS/concat" 2>/dev/null || true
+  rm -rf "/Applications/$NAME.app"
+  ditto "$app" "/Applications/$NAME.app"
+  say "local: /Applications/$NAME.app is $version, signed, not notarised; nothing published"
+  exit 0
+fi
 
 notarise() {
   local what=$1 log
