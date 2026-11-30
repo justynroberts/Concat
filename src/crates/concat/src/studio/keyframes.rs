@@ -1817,7 +1817,9 @@ impl Studio {
                 .collect(),
         );
 
-        app.set_on_start(self.on_start);
+        // While Claude has the project the editor stays up behind its card:
+        // the project is let go, not left.
+        app.set_on_start(self.on_start && self.ai.project.is_none());
         app.set_project_name(self.project_name.as_str().into());
         self.publish_status(app);
         // The library's Style page: the open recording's choices.
