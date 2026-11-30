@@ -57,6 +57,15 @@ pub enum StartMsg {
     RecordGo,
     /// The recording sheet was dismissed.
     RecordCancel,
+    /// Style was pressed: the recording's style sheet goes up.
+    StyleOpen,
+    /// One choice on the style sheet changed: which, and to what.
+    StyleChoose(usize, usize),
+    /// The style sheet was dismissed.
+    StyleClose,
+    /// Captions, from the style sheet: FinCut's captions sheet on the
+    /// recording's voice.
+    StyleCaptions,
     /// A beat of the clock that watches a recording: one that ended itself
     /// is opened as a project.
     RecordPoll,
@@ -197,6 +206,49 @@ impl Default for RecordSheet {
     }
 }
 
+/// A style's choices as the sheet lists them, in its order.
+fn style_values(style: &concat_api::style::TakeStyle) -> Vec<usize> {
+    vec![
+        style.background,
+        style.padding,
+        style.corners,
+        style.zoom,
+        style.zoom_amount,
+        style.zoom_pace,
+        style.cursor_size,
+        style.cursor_style,
+        style.cursor_smoothing,
+        style.click_rings,
+        style.hide_still,
+        style.camera,
+        style.camera_shape,
+        style.camera_corner,
+        style.camera_size,
+    ]
+}
+
+/// The sheet's choices as a style.
+fn style_of(values: &[usize]) -> concat_api::style::TakeStyle {
+    let at = |index: usize| values.get(index).copied().unwrap_or(0);
+    concat_api::style::TakeStyle {
+        background: at(0),
+        padding: at(1),
+        corners: at(2),
+        zoom: at(3),
+        zoom_amount: at(4),
+        zoom_pace: at(5),
+        cursor_size: at(6),
+        cursor_style: at(7),
+        cursor_smoothing: at(8),
+        click_rings: at(9),
+        hide_still: at(10),
+        camera: at(11),
+        camera_shape: at(12),
+        camera_corner: at(13),
+        camera_size: at(14),
+    }
+}
+
 /// Words as the model a Slint list reads.
 fn names(words: impl Iterator<Item = String>) -> slint::ModelRc<slint::SharedString> {
     let words: Vec<slint::SharedString> = words.map(Into::into).collect();
@@ -241,6 +293,10 @@ pub struct StartPane {
     pub recording: Option<concat_host::capture::Recording>,
     /// The sheet a recording is set up on.
     pub record: RecordSheet,
+    /// The recording's style sheet is up.
+    pub style_open: bool,
+    /// Its choices, in [`style_values`]'s order.
+    pub style: Vec<usize>,
 }
 
 impl Default for StartPane {
@@ -264,6 +320,8 @@ impl Default for StartPane {
             dropped: Vec::new(),
             can_record: concat_host::capture::recorder().is_ok(),
             recording: None,
+            style_open: false,
+            style: style_values(&concat_api::style::TakeStyle::default()),
             record: RecordSheet::default(),
         }
     }
@@ -393,6 +451,29 @@ impl StartPane {
                 _ => {}
             },
             StartMsg::RecordGo => self.record_go(studio),
+            StartMsg::StyleOpen => {
+                if let Some(file) = studio.take_file() {
+                    self.style = style_values(&file.style);
+                    self.style_open = true;
+                }
+            }
+            StartMsg::StyleChoose(field, value) => {
+                if field < self.style.len() && self.style[field] != value {
+                    self.style[field] = value;
+                    if let Err(error) = studio.restyle_take(style_of(&self.style)) {
+                        studio.notify(&error, true);
+                    }
+                }
+            }
+            StartMsg::StyleClose => self.style_open = false,
+            StartMsg::StyleCaptions => {
+                self.style_open = false;
+                if let Some(clip) = studio.take_voice_clip() {
+                    studio.handle(crate::panes::Msg::Captions(
+                        crate::panes::captions::CaptionsMsg::OpenOnClip(clip),
+                    ));
+                }
+            }
             StartMsg::RecordCancel => self.record.open = false,
             StartMsg::RecordPoll => {
                 if self
@@ -955,6 +1036,14 @@ impl StartPane {
             can_record: self.can_record,
             recording: self.recording.is_some(),
             record_sheet: self.record.open,
+            style_open: self.style_open,
+            style_available: false,
+            style_values: slint::ModelRc::from(std::rc::Rc::new(slint::VecModel::from(
+                self.style
+                    .iter()
+                    .map(|&value| value as i32)
+                    .collect::<Vec<i32>>(),
+            ))),
             record_sources: names(
                 self.record
                     .sources

@@ -35,6 +35,7 @@ pub mod message;
 #[cfg(test)]
 mod project_close_tests;
 pub mod rpc;
+pub mod style;
 mod take;
 pub mod wire;
 
@@ -653,6 +654,7 @@ impl Api {
             )?)),
             Request::CaptureStop => Ok(Reply::Capture(self.capture_stop()?)),
             Request::TakeImport { path, take } => view(self.import_take(&path, &take)?),
+            Request::TakeStyle { path, style } => view(self.take_style(&path, style)?),
             Request::ExportCancel { job } => {
                 self.cancel(&job)?;
                 Ok(Reply::Done(Done {}))

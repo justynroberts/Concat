@@ -500,6 +500,18 @@ pub enum Request {
     /// and its frames. Pass the folder to [`Request::TakeImport`].
     #[serde(rename = "capture.stop")]
     CaptureStop,
+    /// A recording's look, DemoDog's panel: the background, the padding and
+    /// corners of its frame, the zoom, the pointer, the click rings and the
+    /// camera. Lays the take out again on the clips it has and keeps the
+    /// style for next time. Without a `style`, lays it out again as it is.
+    #[serde(rename = "take.style")]
+    TakeStyle {
+        /// The project folder: one made from a recording.
+        path: String,
+        /// The look; see `style::TakeStyle` for each choice's options.
+        #[serde(default)]
+        style: Option<crate::style::TakeStyle>,
+    },
     /// Lays a take out on an open project's timeline, already edited: the
     /// screen with a zoom shot wherever the person clicked, scrolled or
     /// came to rest, the pointer redrawn and smoothed on a lane of its

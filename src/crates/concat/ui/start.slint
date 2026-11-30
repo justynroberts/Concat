@@ -126,6 +126,15 @@ export struct StartData {
     recording: bool,
     /// The sheet a recording is set up on is showing.
     record-sheet: bool,
+    /// The open project is a recording, so its style can be changed.
+    style-available: bool,
+    /// The recording's style sheet is showing.
+    style-open: bool,
+    /// Its choices, in order: background, padding, corners, zoom, zoom
+    /// amount, zoom pace, cursor size, cursor style, smoothing, click
+    /// rings, hide when still, camera, camera shape, camera corner,
+    /// camera size.
+    style-values: [int],
     /// What can be recorded - the displays, then the windows - and which.
     record-sources: [string],
     record-thumbs: [RecordThumb],
@@ -2529,6 +2538,130 @@ export component RecordDialog inherits Modal {
                 large: true;
                 enabled: root.data.record-sources.length > 0;
                 clicked => { root.start(); }
+            }
+        }
+    }
+}
+
+// A heading on the style sheet: DemoDog's panel tabs, as sections.
+component StyleHeading inherits Text {
+    color: Theme.fg;
+    font-size: Theme.fs-lg;
+    font-weight: Theme.weight-title;
+}
+
+// One choice on the style sheet: its label and its options.
+component StyleRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <[string]> options;
+    in property <int> current;
+    callback changed(index: int);
+    spacing: 16px;
+    height: 30px;
+
+    Text {
+        width: 110px;
+        text: root.label;
+        color: Theme.fg-muted;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+    }
+    SegmentedControl {
+        options: root.options;
+        current: root.current;
+        changed(index) => { root.changed(index); }
+    }
+    Rectangle { horizontal-stretch: 1; }
+}
+
+// A recording's look: DemoDog's panel. Every choice lays the recording
+// out again at once, so the preview behind the sheet shows it.
+export component StyleDialog inherits Modal {
+    in property <StartData> data;
+    callback choose(field: int, value: int);
+    callback captions();
+
+    open: root.data.style-open;
+    title: I18n.t("style.title");
+    glyph: Glyph.settings;
+    floating: true;
+    surface-width: Math.min(560px, root.width - 32px);
+
+    property <[int]> v: root.data.style-values;
+
+    Flickable {
+        height: Math.min(640px, root.height - 140px);
+        viewport-height: body.preferred-height;
+
+        body := VerticalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 10px;
+            padding-bottom: 22px;
+            spacing: 8px;
+
+            Text {
+                text: I18n.t("style.note");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+
+            StyleHeading { text: I18n.t("style.look"); }
+            HorizontalLayout {
+                spacing: 16px;
+                height: 30px;
+                Text {
+                    width: 110px;
+                    text: I18n.t("style.background");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
+                }
+                Select {
+                    horizontal-stretch: 1;
+                    options: ["Black", "Blur", "Midnight", "Dusk", "Ocean", "Aurora", "Violet", "Ember"];
+                    current: root.v[0];
+                    changed(index) => { root.choose(0, index); }
+                }
+            }
+            StyleRow { label: I18n.t("style.padding"); options: ["None", "S", "M", "L"]; current: root.v[1]; changed(i) => { root.choose(1, i); } }
+            StyleRow { label: I18n.t("style.corners"); options: ["Square", "Soft", "Round"]; current: root.v[2]; changed(i) => { root.choose(2, i); } }
+
+            StyleHeading { text: I18n.t("style.zoom"); }
+            StyleRow { label: I18n.t("style.zoom"); options: ["Off", "On"]; current: root.v[3]; changed(i) => { root.choose(3, i); } }
+            StyleRow { label: I18n.t("style.zoomAmount"); options: ["Subtle", "Normal", "Strong"]; current: root.v[4]; changed(i) => { root.choose(4, i); } }
+            StyleRow { label: I18n.t("style.zoomPace"); options: ["Calm", "Normal", "Lively"]; current: root.v[5]; changed(i) => { root.choose(5, i); } }
+
+            StyleHeading { text: I18n.t("style.cursor"); }
+            StyleRow { label: I18n.t("style.cursorSize"); options: ["S", "M", "L", "XL"]; current: root.v[6]; changed(i) => { root.choose(6, i); } }
+            StyleRow { label: I18n.t("style.cursorStyle"); options: ["Dark", "Light"]; current: root.v[7]; changed(i) => { root.choose(7, i); } }
+            StyleRow { label: I18n.t("style.smoothing"); options: ["None", "Some", "Lots"]; current: root.v[8]; changed(i) => { root.choose(8, i); } }
+            StyleRow { label: I18n.t("style.clickRings"); options: ["Off", "On"]; current: root.v[9]; changed(i) => { root.choose(9, i); } }
+            StyleRow { label: I18n.t("style.hideStill"); options: ["Off", "On"]; current: root.v[10]; changed(i) => { root.choose(10, i); } }
+
+            StyleHeading { text: I18n.t("style.camera"); }
+            StyleRow { label: I18n.t("style.camera"); options: ["Hidden", "Shown"]; current: root.v[11]; changed(i) => { root.choose(11, i); } }
+            StyleRow { label: I18n.t("style.cameraShape"); options: ["Circle", "Rounded", "Square"]; current: root.v[12]; changed(i) => { root.choose(12, i); } }
+            StyleRow { label: I18n.t("style.cameraCorner"); options: ["↙", "↘", "↖", "↗"]; current: root.v[13]; changed(i) => { root.choose(13, i); } }
+            StyleRow { label: I18n.t("style.cameraSize"); options: ["S", "M", "L"]; current: root.v[14]; changed(i) => { root.choose(14, i); } }
+
+            StyleHeading { text: I18n.t("style.captions"); }
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: I18n.t("style.captionsNote");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                Button {
+                    label: I18n.t("style.addCaptions");
+                    primary: true;
+                    clicked => { root.captions(); }
+                }
             }
         }
     }

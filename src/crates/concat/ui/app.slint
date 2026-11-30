@@ -63,6 +63,7 @@ import {
     ChipOption,
     NewProjectDialog,
     RecordDialog,
+    StyleDialog,
     RecentProjectData,
     RecordThumb,
     StartData,
@@ -305,6 +306,10 @@ export component App inherits Window {
     callback start-record-choose(what: string, index: int);
     callback start-record-go();
     callback start-record-cancel();
+    callback start-style-open();
+    callback start-style-choose(field: int, value: int);
+    callback start-style-close();
+    callback start-style-captions();
     callback start-open-recent(path: string);
     callback start-forget-recent(path: string);
     callback start-reveal-recent(path: string);
@@ -775,6 +780,8 @@ export component App inherits Window {
                 can-record: root.start.can-record;
                 recording: root.start.recording;
                 record-clicked => { root.start-record(); }
+                can-style: root.start.style-available;
+                style-clicked => { root.start-style-open(); }
                 begin-drag => { root.titlebar-begin-drag(); }
                 toggle-maximize => { root.titlebar-toggle-maximize(); }
                 minimize => { root.titlebar-minimize(); }
@@ -938,6 +945,18 @@ export component App inherits Window {
     // sheet the launch screen can put up, and never at the same time — the
     // scrim keeps the rail from being pressed — so the order between the two
     // decides nothing and this one reads first because it comes first.
+    StyleDialog {
+        x: 0;
+        y: root.sheets-top;
+        width: root.width;
+        height: root.height - root.sheets-top;
+        data: root.start;
+
+        closed => { root.start-style-close(); }
+        choose(field, value) => { root.start-style-choose(field, value); }
+        captions => { root.start-style-captions(); }
+    }
+
     RecordDialog {
         x: 0;
         y: root.sheets-top;

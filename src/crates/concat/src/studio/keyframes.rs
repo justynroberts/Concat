@@ -1820,7 +1820,10 @@ impl Studio {
         app.set_on_start(self.on_start);
         app.set_project_name(self.project_name.as_str().into());
         self.publish_status(app);
-        set_changed(app.get_start(), self.start.data(), same_start, |data| {
+        let mut start = self.start.data();
+        // A recording's project offers its style beside Record.
+        start.style_available = !self.on_start && self.take_file().is_some();
+        set_changed(app.get_start(), start, same_start, |data| {
             app.set_start(data)
         });
         app.set_recents_total(self.recents.len() as i32);

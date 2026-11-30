@@ -990,6 +990,21 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_start_record_cancel(on_window!(|state| {
         state.handle(Msg::Start(StartMsg::RecordCancel));
     }));
+    app.on_start_style_open(on_window!(|state| {
+        state.handle(Msg::Start(StartMsg::StyleOpen));
+    }));
+    app.on_start_style_choose(on_window!(|state, field: i32, value: i32| {
+        state.handle(Msg::Start(StartMsg::StyleChoose(
+            field.max(0) as usize,
+            value.max(0) as usize,
+        )));
+    }));
+    app.on_start_style_close(on_window!(|state| {
+        state.handle(Msg::Start(StartMsg::StyleClose));
+    }));
+    app.on_start_style_captions(on_window!(|state| {
+        state.handle(Msg::Start(StartMsg::StyleCaptions));
+    }));
     app.on_start_open_recent(on_window!(|state, path: SharedString| {
         state.handle(Msg::Start(StartMsg::OpenRecent(path.to_string())));
     }));

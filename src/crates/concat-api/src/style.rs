@@ -1,0 +1,420 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Justyn Roberts
+
+//! A recording's look: DemoDog's panel, as edits on a FinCut timeline.
+//!
+//! A project made from a take keeps the take's folder and its style in
+//! `take.json`. Changing the style lays the take out again on the clips it
+//! already has: the screen keeps its place and its trims, and its keys and
+//! its frame are drawn afresh; the pointer and the click rings are made
+//! again; the camera is moved and shaped. Everything else on the timeline
+//! is left alone.
+//!
+//! The same code serves the window and the API: each gives an [`Editor`],
+//! the open project as something wire commands can be applied to.
+
+use std::path::{Path, PathBuf};
+
+use concat_doc::model::{Entry, Model};
+use concat_take::{CursorSettings, Layout, ZoomSettings};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+/// The take's folder and its look, as `take.json` keeps them.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TakeFile {
+    /// The take's folder.
+    pub take: String,
+    /// How it looks.
+    pub style: TakeStyle,
+}
+
+/// Every choice on the recording's style sheet, each an index into the
+/// options the sheet shows for it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TakeStyle {
+    /// [`BACKGROUNDS`].
+    pub background: usize,
+    /// None, small, medium, large.
+    pub padding: usize,
+    /// Square, soft, round.
+    pub corners: usize,
+    /// Off, on.
+    pub zoom: usize,
+    /// Subtle, normal, strong.
+    pub zoom_amount: usize,
+    /// Calm, normal, lively.
+    pub zoom_pace: usize,
+    /// Small, normal, large, huge.
+    pub cursor_size: usize,
+    /// Dark, light.
+    pub cursor_style: usize,
+    /// None, some, lots.
+    pub cursor_smoothing: usize,
+    /// Off, on.
+    pub click_rings: usize,
+    /// Off, on.
+    pub hide_still: usize,
+    /// Off, on.
+    pub camera: usize,
+    /// Circle, rounded, square.
+    pub camera_shape: usize,
+    /// Bottom left, bottom right, top left, top right.
+    pub camera_corner: usize,
+    /// Small, medium, large.
+    pub camera_size: usize,
+}
+
+impl Default for TakeStyle {
+    fn default() -> Self {
+        TakeStyle {
+            background: 3,
+            padding: 2,
+            corners: 1,
+            zoom: 1,
+            zoom_amount: 1,
+            zoom_pace: 1,
+            cursor_size: 1,
+            cursor_style: 0,
+            cursor_smoothing: 1,
+            click_rings: 1,
+            hide_still: 1,
+            camera: 1,
+            camera_shape: 0,
+            camera_corner: 0,
+            camera_size: 1,
+        }
+    }
+}
+
+/// The backgrounds, by name: none (black), the screen itself blurred, a
+/// colour, and gradients.
+pub const BACKGROUNDS: [&str; 8] = [
+    "Black", "Blur", "Midnight", "Dusk", "Ocean", "Aurora", "Violet", "Ember",
+];
+
+/// The gradients' pictures, by their place in [`BACKGROUNDS`].
+fn gradient(index: usize) -> Option<(&'static str, &'static [u8])> {
+    Some(match index {
+        3 => ("dusk", include_bytes!("backgrounds/dusk.png")),
+        4 => ("ocean", include_bytes!("backgrounds/ocean.png")),
+        5 => ("aurora", include_bytes!("backgrounds/aurora.png")),
+        6 => ("violet", include_bytes!("backgrounds/violet.png")),
+        7 => ("ember", include_bytes!("backgrounds/ember.png")),
+        _ => return None,
+    })
+}
+
+/// The pointer's pictures: an arrow whose tip is the picture's centre.
+const POINTER_DARK: &[u8] = include_bytes!("pointer.png");
+const POINTER_LIGHT: &[u8] = include_bytes!("pointer-light.png");
+
+/// What the style is laid out on: the open project.
+pub trait Editor {
+    /// The document as it stands.
+    fn model(&self) -> Model;
+    /// The project's folder.
+    fn folder(&self) -> PathBuf;
+    /// Applies one wire command; the id it made, if it made one.
+    fn apply(&mut self, command: Value) -> Result<Option<String>, String>;
+    /// Adds a file to the bin; its media id.
+    fn import(&mut self, file: &Path) -> Result<String, String>;
+}
+
+/// Reads `take.json` from a project's folder: what makes a project a
+/// recording.
+pub fn read(project: &Path) -> Option<TakeFile> {
+    let text = std::fs::read_to_string(project.join("take.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Writes `take.json` into a project's folder.
+pub fn write(project: &Path, file: &TakeFile) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(file).map_err(|error| error.to_string())?;
+    std::fs::write(project.join("take.json"), text)
+        .map_err(|error| format!("could not keep the recording's style: {error}"))
+}
+
+/// The clips a style manages, found by name.
+struct Managed {
+    screen: Option<String>,
+    pointers: Vec<String>,
+    rings: Vec<String>,
+    camera: Option<String>,
+    timeline: Option<String>,
+    frame: (u32, u32),
+}
+
+fn managed(model: &Model) -> Managed {
+    let mut found = Managed {
+        screen: None,
+        pointers: Vec::new(),
+        rings: Vec::new(),
+        camera: None,
+        timeline: model.view.showing.map(|id| id.to_string()),
+        frame: (1920, 1080),
+    };
+    if let Some(showing) = model.view.showing
+        && let Some(sequence) = model.sequences.get(showing)
+    {
+        found.frame = (sequence.frame.width.get(), sequence.frame.height.get());
+    }
+    for (id, item) in model.items.iter() {
+        let id = id.to_string();
+        match item.name.as_str() {
+            "Screen" | "screen.mp4" => found.screen = Some(id),
+            "Pointer" => found.pointers.push(id),
+            "Click" => found.rings.push(id),
+            "Camera" => found.camera = Some(id),
+            _ => {}
+        }
+    }
+    found
+}
+
+fn first_mask(model: &Model, clip: &str) -> Option<String> {
+    let (_, item) = model.items.iter().find(|(id, _)| id.to_string() == clip)?;
+    item.masks
+        .iter()
+        .filter_map(Entry::known)
+        .map(|mask| mask.id.to_string())
+        .next()
+}
+
+fn settings(style: &TakeStyle) -> (ZoomSettings, CursorSettings, Layout) {
+    let mut zoom = ZoomSettings::default();
+    if style.zoom == 0 {
+        zoom.triggers.clicks = false;
+        zoom.triggers.scrolls = false;
+        zoom.triggers.keys = false;
+        zoom.triggers.app_switches = false;
+        zoom.triggers.dwell = false;
+    }
+    zoom.max_scale = [1.6, 2.1, 2.8][style.zoom_amount.min(2)];
+    let (merge, bridge, longest) =
+        [(2.6, 2.2, 9.0), (1.8, 1.4, 7.0), (1.2, 0.8, 5.0)][style.zoom_pace.min(2)];
+    zoom.merge_gap = merge;
+    zoom.bridge_gap = bridge;
+    zoom.max_shot = longest;
+    let cursor = CursorSettings {
+        smoothing: [0.0, 0.62, 0.9][style.cursor_smoothing.min(2)],
+        click_anchoring: true,
+        idle_hide: if style.hide_still == 1 { 3.0 } else { 0.0 },
+    };
+    let layout = Layout {
+        fill: [1.0, 0.92, 0.84, 0.76][style.padding.min(3)],
+        pointer: [0.75, 1.0, 1.35, 1.75][style.cursor_size.min(3)],
+    };
+    (zoom, cursor, layout)
+}
+
+/// Keeps a picture in the project's folder under `name`, and adds it to
+/// the bin once.
+fn kept(editor: &mut dyn Editor, name: &str, bytes: &[u8]) -> Result<String, String> {
+    let folder = editor.folder().join("media");
+    std::fs::create_dir_all(&folder)
+        .map_err(|error| format!("could not make {}: {error}", folder.display()))?;
+    let path = folder.join(name);
+    if !path.is_file() {
+        std::fs::write(&path, bytes)
+            .map_err(|error| format!("could not write {}: {error}", path.display()))?;
+    }
+    let model = editor.model();
+    let held = model
+        .media
+        .iter()
+        .find(|(_, media)| Path::new(&media.path) == path)
+        .map(|(id, _)| id.to_string());
+    match held {
+        Some(id) => Ok(id),
+        None => editor.import(&path),
+    }
+}
+
+fn keys(clip: &str, property: &str, values: &[concat_take::Key]) -> Vec<Value> {
+    values
+        .iter()
+        .map(|&(at, value)| {
+            json!({ "op": "setClipKey", "clipId": clip, "property": property,
+                    "at": at, "value": value, "ease": [0.0, 0.0, 1.0, 1.0] })
+        })
+        .collect()
+}
+
+fn batch(editor: &mut dyn Editor, commands: Vec<Value>) -> Result<(), String> {
+    for chunk in commands.chunks(400) {
+        editor.apply(json!({ "op": "batch", "commands": chunk }))?;
+    }
+    Ok(())
+}
+
+/// Lays the take out again in `style`. The clips it manages are found by
+/// name: the screen, the pointer, the click rings and the camera.
+pub fn restyle(editor: &mut dyn Editor, take: &Path, style: &TakeStyle) -> Result<(), String> {
+    let (meta, input) = concat_take::read(take)?;
+    let found = managed(&editor.model());
+    let screen = found
+        .screen
+        .clone()
+        .ok_or("this project has no screen clip to style")?;
+    let (zoom, cursor, layout) = settings(style);
+    let plan = concat_take::plan_laid(
+        &meta,
+        &input,
+        &zoom,
+        &cursor,
+        &layout,
+        found.frame.0,
+        found.frame.1,
+    );
+
+    // The background, behind everything.
+    if let Some(timeline) = &found.timeline {
+        let background = match style.background {
+            0 => json!({ "kind": "none" }),
+            1 => json!({ "kind": "blur", "amount": 0.8 }),
+            2 => json!({ "kind": "color", "color": "#0b0d11" }),
+            index => match gradient(index) {
+                Some((name, bytes)) => {
+                    let media = kept(editor, &format!("background-{name}.png"), bytes)?;
+                    json!({ "kind": "image", "mediaId": media })
+                }
+                None => json!({ "kind": "none" }),
+            },
+        };
+        editor.apply(json!({ "op": "setTimelineBackground", "timelineId": timeline, "background": background }))?;
+    }
+
+    // The screen: its keys drawn again, and the frame it is seen through.
+    let mut commands = Vec::new();
+    for property in ["scale", "offsetX", "offsetY"] {
+        commands.push(json!({ "op": "clearClipKeys", "clipId": screen, "property": property }));
+    }
+    commands.extend(keys(&screen, "scale", &plan.screen_scale));
+    commands.extend(keys(&screen, "offsetX", &plan.screen_x));
+    commands.extend(keys(&screen, "offsetY", &plan.screen_y));
+    batch(editor, commands)?;
+
+    let roundness = [0.0, 0.035, 0.08][style.corners.min(2)];
+    editor.apply(json!({ "op": "updateClip", "clipId": screen, "patch": { "masks": [{
+        "name": "Frame",
+        "source": { "kind": "shape", "shape": "rectangle",
+                    "width": plan.frame_size.0, "height": plan.frame_size.1, "roundness": roundness },
+        "mode": "add", "x": 0.0, "y": 0.0, "rotation": 0.0, "scale": 1.0,
+        "feather": 0.0, "expand": 0.0, "opacity": 1.0, "invert": false,
+    }] } }))?;
+    if let Some(mask) = first_mask(&editor.model(), &screen) {
+        let mut commands = Vec::new();
+        for (number, values) in [
+            ("x", &plan.frame_x),
+            ("y", &plan.frame_y),
+            ("scale", &plan.frame_scale),
+        ] {
+            for &(at, value) in values {
+                commands.push(
+                    json!({ "op": "setMaskKey", "clipId": screen, "maskId": mask,
+                    "number": number, "at": at, "value": value, "ease": [0.0, 0.0, 1.0, 1.0] }),
+                );
+            }
+        }
+        batch(editor, commands)?;
+    }
+
+    // The pointer and the rings, made again.
+    let old: Vec<String> = found.pointers.iter().chain(&found.rings).cloned().collect();
+    if !old.is_empty() {
+        editor.apply(json!({ "op": "removeClips", "clipIds": old, "ripple": false }))?;
+    }
+    let (name, bytes) = if style.cursor_style == 1 {
+        ("pointer-light.png", POINTER_LIGHT)
+    } else {
+        ("pointer.png", POINTER_DARK)
+    };
+    let picture = kept(editor, name, bytes)?;
+    if let Some(pointer) =
+        editor.apply(json!({ "op": "addClipAtFirstFree", "mediaId": picture, "start": 0.0 }))?
+    {
+        editor.apply(
+            json!({ "op": "moveClipsToNewTrack", "moves": [{ "clipId": pointer, "start": 0.0 }] }),
+        )?;
+        let have = editor
+            .model()
+            .items
+            .iter()
+            .find(|(id, _)| id.to_string() == pointer)
+            .map(|(_, item)| concat_doc::TickDur::from(item.len).display_seconds());
+        if let Some(have) = have
+            && (have - plan.duration).abs() > 0.01
+        {
+            editor.apply(json!({ "op": "trimClip", "clipId": pointer, "edge": "end",
+                                 "delta": plan.duration - have, "ripple": false }))?;
+        }
+        let mut commands =
+            vec![json!({ "op": "updateClip", "clipId": pointer, "patch": { "name": "Pointer" } })];
+        commands.extend(keys(&pointer, "offsetX", &plan.pointer_x));
+        commands.extend(keys(&pointer, "offsetY", &plan.pointer_y));
+        commands.extend(keys(&pointer, "scale", &plan.pointer_scale));
+        commands.extend(keys(&pointer, "opacity", &plan.pointer_opacity));
+        batch(editor, commands)?;
+    }
+    if style.click_rings == 1 {
+        for ring in &plan.rings {
+            let start = ring.time.min((plan.duration - 0.45).max(0.0));
+            let made = editor.apply(
+                json!({ "op": "addShapeClip", "start": start, "duration": 0.45,
+                "name": "Click", "above": true,
+                "style": { "kind": "circle", "width": 0.05 * ring.zoom, "fill": "",
+                           "stroke": "#ffb340", "strokeWidth": 0.006 } }),
+            )?;
+            if let Some(clip) = made {
+                editor.apply(json!({ "op": "batch", "commands": [
+                    { "op": "setClipTransform", "clipId": clip, "offsetX": ring.x, "offsetY": ring.y },
+                    { "op": "updateClip", "clipId": clip, "patch": { "motion": {
+                        "in": { "kind": "pop", "seconds": 0.18 }, "out": { "kind": "fade", "seconds": 0.25 } } } },
+                ] }))?;
+            }
+        }
+    }
+
+    // The camera: its corner, its size and its shape, or hidden.
+    if let Some(camera) = &found.camera {
+        let (frame_w, frame_h) = (f64::from(found.frame.0), f64::from(found.frame.1));
+        let picture = concat_host::media::probe(&take.join("camera.mov").to_string_lossy())
+            .ok()
+            .and_then(|probed| probed.video)
+            .map_or((1280.0, 720.0), |video| {
+                (f64::from(video.width), f64::from(video.height))
+            });
+        let size = [0.22, 0.3, 0.4][style.camera_size.min(2)];
+        // The shape is a square of the picture's shorter side, as fitted to
+        // the frame and then scaled: that side in frame pixels.
+        let fit = (frame_w / picture.0).min(frame_h / picture.1);
+        let side = picture.0.min(picture.1) * fit * size;
+        let (share_w, share_h) = (side / frame_w, side / frame_h);
+        let margin = 0.03;
+        let right = style.camera_corner == 1 || style.camera_corner == 3;
+        let top = style.camera_corner >= 2;
+        let x = (0.5 - margin - share_w / 2.0) * if right { 1.0 } else { -1.0 };
+        let y = (0.5 - margin * frame_w / frame_h - share_h / 2.0) * if top { -1.0 } else { 1.0 };
+        let (shape, roundness) = match style.camera_shape {
+            0 => ("circle", 0.0),
+            1 => ("rectangle", 0.3),
+            _ => ("rectangle", 0.0),
+        };
+        editor.apply(json!({ "op": "batch", "commands": [
+            { "op": "setClipTransform", "clipId": camera, "scale": size, "offsetX": x, "offsetY": y },
+            { "op": "updateClip", "clipId": camera, "patch": {
+                "opacity": if style.camera == 1 { 1.0 } else { 0.0 },
+                "masks": [{
+                    "source": { "kind": "shape", "shape": shape, "width": 1.0, "height": 1.0, "roundness": roundness },
+                    "mode": "add", "x": 0.0, "y": 0.0, "rotation": 0.0, "scale": 1.0,
+                    "feather": 0.0, "expand": 0.0, "opacity": 1.0, "invert": false,
+                }],
+            } },
+        ] }))?;
+    }
+    Ok(())
+}

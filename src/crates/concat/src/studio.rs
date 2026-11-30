@@ -89,6 +89,7 @@ mod speech;
 #[cfg(test)]
 mod speed_curve_tests;
 mod stage;
+mod take_style;
 mod text;
 mod toast;
 pub use toast::ToastState;

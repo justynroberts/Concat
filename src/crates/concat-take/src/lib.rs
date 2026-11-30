@@ -85,6 +85,37 @@ pub struct Plan {
     pub pointer_opacity: Vec<Key>,
     /// The clicks.
     pub rings: Vec<Ring>,
+    /// The frame the picture is seen through, as a mask on the screen clip
+    /// in the clip's own terms: its size as shares of the picture's shorter
+    /// side, unscaled...
+    pub frame_size: (f64, f64),
+    /// ...and keyed: where its centre is, as shares of the picture's width
+    /// and height from its middle, and its scale. The frame stays where it
+    /// is on screen while the picture zooms behind it, as DemoDog's does.
+    pub frame_x: Vec<Key>,
+    /// See [`Plan::frame_x`].
+    pub frame_y: Vec<Key>,
+    /// See [`Plan::frame_x`].
+    pub frame_scale: Vec<Key>,
+}
+
+/// How the take is laid out in the frame, beyond where the camera looks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout {
+    /// The share of the frame the picture fills; less leaves a border of
+    /// background round it. 1 is edge to edge.
+    pub fill: f64,
+    /// The pointer's size, as a multiple of its usual.
+    pub pointer: f64,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout {
+            fill: 1.0,
+            pointer: 1.0,
+        }
+    }
 }
 
 /// The pointer clip's scale at no zoom, over a square picture fitted to
@@ -115,6 +146,20 @@ pub fn plan_of(
     width: u32,
     height: u32,
 ) -> Plan {
+    plan_laid(meta, input, zoom, cursor, &Layout::default(), width, height)
+}
+
+/// [`plan_of`], laid out as `layout` says.
+pub fn plan_laid(
+    meta: &Meta,
+    input: &Input,
+    zoom: &ZoomSettings,
+    cursor: &CursorSettings,
+    layout: &Layout,
+    width: u32,
+    height: u32,
+) -> Plan {
+    let pad = layout.fill.clamp(0.3, 1.0);
     let source = (f64::from(meta.width), f64::from(meta.height));
     let (frame_w, frame_h) = (f64::from(width.max(1)), f64::from(height.max(1)));
     let duration = meta.duration.max(0.001);
@@ -134,8 +179,10 @@ pub fn plan_of(
     let fit = (frame_w / source.0).min(frame_h / source.1);
     let fill = (frame_w / (source.0 * fit)).max(frame_h / (source.1 * fit));
 
+    let shorter = source.0.min(source.1);
     let mut plan = Plan {
         duration,
+        frame_size: (base_w / shorter, base_h / shorter),
         ..Plan::default()
     };
     let count = (duration / STEP).floor() as usize;
@@ -147,14 +194,19 @@ pub fn plan_of(
         // middle: the screen moves the other way to bring it to centre.
         let u = (vx + vw / 2.0 - base_x) / base_w - 0.5;
         let v = (vy + vh / 2.0 - base_y) / base_h - 0.5;
-        plan.screen_scale.push((at, fill * magnification));
-        plan.screen_x.push((at, -u * magnification));
-        plan.screen_y.push((at, -v * magnification));
+        plan.screen_scale.push((at, fill * magnification * pad));
+        plan.screen_x.push((at, -u * magnification * pad));
+        plan.screen_y.push((at, -v * magnification * pad));
+        plan.frame_x.push((at, (vx + vw / 2.0) / source.0 - 0.5));
+        plan.frame_y.push((at, (vy + vh / 2.0) / source.1 - 0.5));
+        plan.frame_scale.push((at, 1.0 / magnification));
         let (px, py, opacity) = track.at(time);
-        plan.pointer_x.push((at, (px - vx) / vw - 0.5));
-        plan.pointer_y.push((at, (py - vy) / vh - 0.5));
-        plan.pointer_scale
-            .push((at, POINTER_SCALE * (1.0 + (magnification - 1.0) * 0.6)));
+        plan.pointer_x.push((at, ((px - vx) / vw - 0.5) * pad));
+        plan.pointer_y.push((at, ((py - vy) / vh - 0.5) * pad));
+        plan.pointer_scale.push((
+            at,
+            POINTER_SCALE * layout.pointer * pad * (1.0 + (magnification - 1.0) * 0.6),
+        ));
         plan.pointer_opacity.push((at, opacity));
     }
     plan.screen_scale = thin(&plan.screen_scale, 0.002);
@@ -164,6 +216,9 @@ pub fn plan_of(
     plan.pointer_y = thin(&plan.pointer_y, 0.0008);
     plan.pointer_scale = thin(&plan.pointer_scale, 0.002);
     plan.pointer_opacity = thin(&plan.pointer_opacity, 0.01);
+    plan.frame_x = thin(&plan.frame_x, 0.0005);
+    plan.frame_y = thin(&plan.frame_y, 0.0005);
+    plan.frame_scale = thin(&plan.frame_scale, 0.001);
 
     for click in &input.clicks {
         if click.t < 0.0 || click.t > duration {
@@ -172,9 +227,9 @@ pub fn plan_of(
         let ((vx, vy, vw, vh), magnification) = camera.at(click.t);
         plan.rings.push(Ring {
             time: click.t,
-            x: (click.x - vx) / vw - 0.5,
-            y: (click.y - vy) / vh - 0.5,
-            zoom: magnification,
+            x: ((click.x - vx) / vw - 0.5) * pad,
+            y: ((click.y - vy) / vh - 0.5) * pad,
+            zoom: magnification * pad,
         });
     }
     plan.segments = shots;

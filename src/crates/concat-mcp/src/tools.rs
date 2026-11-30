@@ -704,6 +704,13 @@ pub fn catalogue() -> Vec<Tool> {
             Raw,
         ),
         method(
+            "take_style",
+            "Style a recording",
+            "A recording's look, as DemoDog's panel sets it, for a project made from a take: `style` is { background (0 black, 1 the screen blurred, 2 midnight, 3 dusk, 4 ocean, 5 aurora, 6 violet, 7 ember), padding (0 none to 3 large), corners (0 square, 1 soft, 2 round), zoom (0 off, 1 on), zoomAmount (0 subtle, 1 normal, 2 strong), zoomPace (0 calm, 1 normal, 2 lively), cursorSize (0 small to 3 huge), cursorStyle (0 dark, 1 light), cursorSmoothing (0 none, 1 some, 2 lots), clickRings (0/1), hideStill (0/1, the pointer fades when the hand is still), camera (0 hidden, 1 shown), cameraShape (0 circle, 1 rounded, 2 square), cameraCorner (0 bottom left, 1 bottom right, 2 top left, 3 top right), cameraSize (0 small, 1 medium, 2 large) }. Fields left out keep their defaults. The take is laid out again and the style kept; everything else on the timeline is left alone.",
+            "take.style",
+            Summary,
+        ),
+        method(
             "take_import",
             "Lay a take out, already edited",
             "Puts a recorded take (`take`, its folder) on an open project's timeline as an edit: the screen clip with a zoom shot keyed in wherever the person clicked, scrolled or came to rest, the pointer redrawn and smoothed on a lane of its own, and a ring at each click. The project's frame decides the framing, so set it first (`project_set_video`) for a vertical cut. Everything it lays is ordinary clips and keyframes: move, retime or remove them like any other.",
@@ -1238,6 +1245,10 @@ mod tests {
                 json!({ "display": 1, "fps": 30, "audio": false, "maxWidth": 1920, "camera": "default", "microphone": "default", "countdown": 3 }),
             ),
             ("capture_stop", json!({})),
+            (
+                "take_style",
+                json!({ "path": "/tmp/Cut", "style": { "background": 4, "padding": 2, "cameraCorner": 1, "cursorSize": 2 } }),
+            ),
             (
                 "take_import",
                 json!({ "path": "/tmp/Cut", "take": "/tmp/takes/take-1" }),

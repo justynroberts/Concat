@@ -17,15 +17,6 @@ use serde_json::{Value, json};
 use crate::message::ApiError;
 use crate::{Api, Command, EditorView};
 
-/// The pointer's picture: an arrow whose tip is the picture's centre,
-/// since a clip is placed by its centre.
-const POINTER: &[u8] = include_bytes!("pointer.png");
-/// Keys are applied this many to an edit, so no one edit is unbounded.
-const KEYS_AN_EDIT: usize = 400;
-/// The ring at a click: its colour, how long it shows, and its width at
-/// no zoom as a share of the frame's height.
-const RING: (&str, f64, f64) = ("#ffb340", 0.45, 0.05);
-
 fn command(value: Value) -> Result<Command, ApiError> {
     serde_json::from_value(value)
         .map_err(|error| ApiError::failed(format!("a take's edit did not read: {error}")))
@@ -125,24 +116,6 @@ impl Api {
             )));
         }
 
-        // The frame the take is planned for is the open timeline's.
-        let before = serde_json::to_value(crate::view_of(self.session(path)?, None))
-            .map_err(|error| ApiError::failed(format!("the project did not encode: {error}")))?;
-        let showing = before
-            .pointer("/project/view/showing")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let frame = |side: &str| {
-            before
-                .pointer(&format!("/project/sequences/{showing}/frame/{side}"))
-                .and_then(Value::as_u64)
-                .and_then(|n| u32::try_from(n).ok())
-        };
-        let (Some(width), Some(height)) = (frame("width"), frame("height")) else {
-            return Err(ApiError::failed("the project's timeline has no frame"));
-        };
-        let plan = concat_take::plan(folder, width, height).map_err(ApiError::invalid)?;
-
         // The screen, from the timeline's start.
         let media = Self::made(&self.import(path, &screen.to_string_lossy())?, "screen")?;
         let placed = self.apply(
@@ -151,82 +124,16 @@ impl Api {
         )?;
         let screen_clip = Self::made(&placed, "screen clip")?;
 
-        // The pointer: a picture kept with the project, on a lane of its
-        // own above the screen, for as long as the take runs.
-        let kept = Path::new(self.session(path)?.path()).join("media");
-        std::fs::create_dir_all(&kept)
-            .and_then(|()| std::fs::write(kept.join("pointer.png"), POINTER))
-            .map_err(|error| {
-                ApiError::failed(format!("could not keep the pointer's picture: {error}"))
-            })?;
-        let pointer_media = Self::made(
-            &self.import(path, &kept.join("pointer.png").to_string_lossy())?,
-            "pointer",
-        )?;
-        let pointer_clip = Self::made(
-            &self.apply(
-                path,
-                command(
-                    json!({ "op": "addClipAtFirstFree", "mediaId": pointer_media, "start": 0.0 }),
-                )?,
-            )?,
-            "pointer clip",
-        )?;
-        let moved = self.apply(
-            path,
-            command(json!({
-                "op": "moveClipsToNewTrack",
-                "moves": [{ "clipId": pointer_clip, "start": 0.0 }],
-            }))?,
-        )?;
-        let have = serde_json::to_value(&moved)
-            .ok()
-            .and_then(|view| {
-                view.pointer(&format!("/project/items/{pointer_clip}/len"))
-                    .and_then(Value::as_f64)
-            })
-            .map_or(plan.duration, |ticks| ticks / 705_600_000.0);
-        if (have - plan.duration).abs() > 0.01 {
-            self.apply(
-                path,
-                command(json!({
-                    "op": "trimClip", "clipId": pointer_clip, "edge": "end",
-                    "delta": plan.duration - have, "ripple": false,
-                }))?,
-            )?;
-        }
         self.apply(
             path,
-            command(json!({ "op": "updateClip", "clipId": pointer_clip, "patch": { "name": "Pointer" } }))?,
+            command(
+                json!({ "op": "updateClip", "clipId": screen_clip, "patch": { "name": "Screen" } }),
+            )?,
         )?;
 
-        // Every key, a few hundred to an edit.
-        let series: [(&str, &str, &[concat_take::Key]); 7] = [
-            (&screen_clip, "scale", &plan.screen_scale),
-            (&screen_clip, "offsetX", &plan.screen_x),
-            (&screen_clip, "offsetY", &plan.screen_y),
-            (&pointer_clip, "offsetX", &plan.pointer_x),
-            (&pointer_clip, "offsetY", &plan.pointer_y),
-            (&pointer_clip, "scale", &plan.pointer_scale),
-            (&pointer_clip, "opacity", &plan.pointer_opacity),
-        ];
-        let mut keys = Vec::new();
-        for (clip, property, values) in series {
-            for &(at, value) in values {
-                keys.push(json!({
-                    "op": "setClipKey", "clipId": clip, "property": property,
-                    "at": at, "value": value, "ease": [0.0, 0.0, 1.0, 1.0],
-                }));
-            }
-        }
-        let mut last = moved;
-        for batch in keys.chunks(KEYS_AN_EDIT) {
-            last = self.apply(path, command(json!({ "op": "batch", "commands": batch }))?)?;
-        }
-
-        // The camera, when one was recorded: a round picture in the corner,
-        // from the instant its first sample was. A microphone alone is the
-        // same file with no picture, and lands as sound.
+        // The camera, when one was recorded: from the instant its first
+        // sample was. A microphone alone is the same file with no picture,
+        // and lands as sound.
         let camera = folder.join("camera.mov");
         if camera.is_file() {
             let read = |file: &str| {
@@ -251,65 +158,89 @@ impl Api {
                 "camera clip",
             )?;
             if about["video"].as_bool().unwrap_or(false) {
-                // Over the screen, whatever lane was free.
                 self.apply(
                     path,
-                    command(json!({
-                        "op": "moveClipsToNewTrack",
-                        "moves": [{ "clipId": clip, "start": offset }],
-                    }))?,
+                    command(json!({ "op": "moveClipsToNewTrack", "moves": [{ "clipId": clip, "start": offset }] }))?,
                 )?;
-                last = self.apply(
+                self.apply(
                     path,
-                    command(json!({ "op": "batch", "commands": [
-                        { "op": "setClipTransform", "clipId": clip, "scale": 0.3, "offsetX": -0.39, "offsetY": 0.32 },
-                        { "op": "updateClip", "clipId": clip, "patch": { "name": "Camera" } },
-                    ] }))?,
+                    command(json!({ "op": "updateClip", "clipId": clip, "patch": { "name": "Camera" } }))?,
                 )?;
-                // Round, if the mask is taken; a rectangle in the corner is
-                // still a camera in the corner.
-                let round = command(
-                    json!({ "op": "updateClip", "clipId": clip, "patch": { "masks": [{
-                    "source": { "kind": "shape", "shape": "circle", "width": 1.0, "height": 1.0, "roundness": 0.0 },
-                    "mode": "add", "x": 0.0, "y": 0.0, "rotation": 0.0, "scale": 1.0,
-                    "feather": 0.0, "expand": 0.0, "opacity": 1.0, "invert": false,
-                }] } }),
-                );
-                if let Ok(round) = round
-                    && let Ok(view) = self.apply(path, round)
-                {
-                    last = view;
-                }
             }
         }
 
-        // A ring at each click, where the click lands in the frame then.
-        let (colour, seconds, size) = RING;
-        for ring in &plan.rings {
-            let start = ring.time.min((plan.duration - seconds).max(0.0));
-            let made = self.apply(
-                path,
-                command(json!({
-                    "op": "addShapeClip", "start": start, "duration": seconds, "name": "Click",
-                    "above": true,
-                    "style": {
-                        "kind": "circle", "width": size * ring.zoom, "fill": "",
-                        "stroke": colour, "strokeWidth": 0.006,
-                    },
-                }))?,
-            )?;
-            let clip = Self::made(&made, "click ring")?;
-            last = self.apply(
-                path,
-                command(json!({ "op": "batch", "commands": [
-                    { "op": "setClipTransform", "clipId": clip, "offsetX": ring.x, "offsetY": ring.y },
-                    { "op": "updateClip", "clipId": clip, "patch": { "motion": {
-                        "in": { "kind": "pop", "seconds": 0.18 },
-                        "out": { "kind": "fade", "seconds": 0.25 },
-                    } } },
-                ] }))?,
-            )?;
-        }
+        // Then the look - zooms, pointer, rings, frame, background, camera -
+        // from the style, kept beside the project so it can be changed.
+        let file = crate::style::TakeFile {
+            take: take.to_owned(),
+            style: crate::style::TakeStyle::default(),
+        };
+        let mut editor = ApiEditor { api: self, path };
+        crate::style::restyle(&mut editor, folder, &file.style).map_err(ApiError::failed)?;
+        let project = crate::style::Editor::folder(&editor);
+        crate::style::write(&project, &file).map_err(ApiError::failed)?;
+        let last = crate::view_of(self.session(path)?, None);
         Ok(last)
+    }
+}
+
+/// The API's open project as a [`crate::style::Editor`].
+struct ApiEditor<'a> {
+    api: &'a mut Api,
+    path: &'a str,
+}
+
+impl crate::style::Editor for ApiEditor<'_> {
+    fn model(&self) -> concat_doc::model::Model {
+        self.api
+            .session(self.path)
+            .map(|session| (*session.document()).clone())
+            .unwrap_or_default()
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.api
+            .session(self.path)
+            .map(|session| PathBuf::from(session.path()))
+            .unwrap_or_default()
+    }
+
+    fn apply(&mut self, wire: Value) -> Result<Option<String>, String> {
+        let view = self
+            .api
+            .apply(self.path, command(wire).map_err(|error| error.message)?)
+            .map_err(|error| error.message)?;
+        Ok(view.created_id)
+    }
+
+    fn import(&mut self, file: &Path) -> Result<String, String> {
+        let view = self
+            .api
+            .import(self.path, &file.to_string_lossy())
+            .map_err(|error| error.message)?;
+        view.created_id
+            .ok_or_else(|| "the file was not added".to_owned())
+    }
+}
+
+impl Api {
+    /// [`crate::Request::TakeStyle`]: the recording laid out again in a
+    /// new style, kept for next time. Without a style, the one it has.
+    pub fn take_style(
+        &mut self,
+        path: &str,
+        style: Option<crate::style::TakeStyle>,
+    ) -> Result<EditorView, ApiError> {
+        let folder = PathBuf::from(self.session(path)?.path());
+        let mut file = crate::style::read(&folder)
+            .ok_or_else(|| ApiError::invalid("this project was not made from a recording"))?;
+        if let Some(style) = style {
+            file.style = style;
+        }
+        let take = PathBuf::from(&file.take);
+        let mut editor = ApiEditor { api: self, path };
+        crate::style::restyle(&mut editor, &take, &file.style).map_err(ApiError::failed)?;
+        crate::style::write(&folder, &file).map_err(ApiError::failed)?;
+        Ok(crate::view_of(self.session(path)?, None))
     }
 }
