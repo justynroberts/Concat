@@ -2030,6 +2030,20 @@ export component MediaPane inherits Rectangle {
                             current: root.tab == 0;
                             clicked => { root.tab = 0; }
                         }
+                        // Record and its Style, beside Media: a recording is
+                        // footage too. Record opens the recorder, not a page.
+                        LibraryTab {
+                            glyph: Glyph.full-screen;
+                            label: I18n.t("record.source");
+                            current: false;
+                            clicked => { root.record-screen(); }
+                        }
+                        LibraryTab {
+                            glyph: Glyph.brush;
+                            label: I18n.t("style.button");
+                            current: root.tab == 10;
+                            clicked => { root.tab = 10; }
+                        }
                         // Beside Media: the page
                         // number is the last one handed out, not the place.
                         LibraryTab {
@@ -2089,13 +2103,6 @@ export component MediaPane inherits Rectangle {
                             label: I18n.t("mediaPane.templates");
                             current: root.tab == 6;
                             clicked => { root.tab = 6; }
-                        }
-                        // A recording's look: DemoDog's panel.
-                        LibraryTab {
-                            glyph: Glyph.brush;
-                            label: I18n.t("style.button");
-                            current: root.tab == 10;
-                            clicked => { root.tab = 10; }
                         }
                         }
                     }
