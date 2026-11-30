@@ -164,7 +164,7 @@ fn mcp_config(project: &str) -> Result<PathBuf, String> {
             "fincut": {
                 "command": exe.to_string_lossy(),
                 "args": ["--mcp", "headless"],
-                "env": { "CONCAT_MCP_ROOTS": parent },
+                "env": { "CONCAT_MCP_ROOTS": parent, "FINCUT_NO_RECENTS": "1" },
             }
         }
     });

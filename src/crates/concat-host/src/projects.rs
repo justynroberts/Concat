@@ -660,6 +660,9 @@ pub struct Recent {
 pub fn recents(config: &Path) -> Vec<Recent> {
     read_recents(config)
         .into_iter()
+        // FinCut: top-level projects only - none in a temporary folder, and
+        // none inside another project's folder.
+        .filter(|info| !is_scratch(Path::new(&info.path)) && !is_nested(Path::new(&info.path)))
         .map(|info| {
             let manifest = manifest_path(Path::new(&info.path));
             let meta = std::fs::metadata(&manifest)
@@ -677,6 +680,19 @@ pub fn recents(config: &Path) -> Vec<Recent> {
             }
         })
         .collect()
+}
+
+/// A project in a temporary folder: a test's or a tool's, not the person's.
+pub fn is_scratch(path: &Path) -> bool {
+    let temp = std::env::temp_dir();
+    let temp = temp.canonicalize().unwrap_or(temp);
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    path.starts_with(&temp) || path.starts_with("/private/tmp") || path.starts_with("/tmp")
+}
+
+/// A project inside another project's folder.
+pub fn is_nested(path: &Path) -> bool {
+    path.ancestors().skip(1).any(is_project)
 }
 
 /// Removes one project from the list. The folder itself is left alone.

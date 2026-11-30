@@ -762,7 +762,11 @@ impl Api {
         };
         // Recents are a convenience for the launch screen; a machine whose
         // config folder cannot be written still edits.
-        let _ = projects::remember(&self.dirs.config, &info);
+        // Not for a run that asks to be left out (FinCut's AI page, scripts),
+        // nor for a project in a temporary folder.
+        if std::env::var_os("FINCUT_NO_RECENTS").is_none() && !projects::is_scratch(Path::new(&info.path)) {
+            let _ = projects::remember(&self.dirs.config, &info);
+        }
         let view = view_of(&session, None);
         self.sessions.insert(key_of(&info.path), session);
         Ok(view)
