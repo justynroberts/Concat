@@ -104,4 +104,58 @@ impl Studio {
         };
         named(&["Camera"]).or_else(|| named(&["Screen", "screen.mp4"]))
     }
+
+    /// Every clip of the recording `id` is part of, when it is one of a
+    /// recording's own (its screen, camera, pointer, rings or zooms): those
+    /// of the same recording that lie over the same stretch of its screen,
+    /// so a pasted copy is a recording of its own. `None` for any other clip.
+    pub fn recording_group(&self, id: &str) -> Option<Vec<String>> {
+        const KINDS: [&str; 5] = ["Screen", "Camera", "Pointer", "Click", "Zoom"];
+        let model = self.committed();
+        // A recording's clip's kind and number: "Camera 2" is ("Camera", 2).
+        let family = |name: &str| -> Option<(&'static str, u32)> {
+            if name == "screen.mp4" {
+                return Some(("Screen", 1));
+            }
+            KINDS.iter().find_map(|kind| {
+                if name == *kind {
+                    return Some((*kind, 1));
+                }
+                let number = name.strip_prefix(kind)?.strip_prefix(' ')?.parse::<u32>().ok()?;
+                Some((*kind, number))
+            })
+        };
+        let (_, pressed) = model.items.iter().find(|(each, _)| each.to_string() == id)?;
+        let (_, number) = family(&pressed.name)?;
+        let span = |item: &Item| (doc_view::start_s(item), doc_view::start_s(item) + doc_view::len_s(item));
+        let (pressed_start, pressed_end) = span(pressed);
+        // The screen clip it goes with: the one of its number it overlaps
+        // most, or lies nearest.
+        let screens: Vec<(f64, f64)> = model
+            .items
+            .iter()
+            .filter(|(_, item)| family(&item.name) == Some(("Screen", number)))
+            .map(|(_, item)| span(item))
+            .collect();
+        let overlap = |(start, end): (f64, f64)| end.min(pressed_end) - start.max(pressed_start);
+        let distance = |(start, end): (f64, f64)| ((start + end) - (pressed_start + pressed_end)).abs();
+        let (from, to) = screens
+            .iter()
+            .copied()
+            .filter(|each| overlap(*each) > 0.0)
+            .max_by(|a, b| overlap(*a).total_cmp(&overlap(*b)))
+            .or_else(|| screens.iter().copied().min_by(|a, b| distance(*a).total_cmp(&distance(*b))))
+            .unwrap_or((pressed_start, pressed_end));
+        let group: Vec<String> = model
+            .items
+            .iter()
+            .filter(|(_, item)| family(&item.name).is_some_and(|(_, each)| each == number))
+            .filter(|(_, item)| {
+                let (start, end) = span(item);
+                end > from + 0.01 && start < to - 0.01
+            })
+            .map(|(each, _)| each.to_string())
+            .collect();
+        (group.len() > 1).then_some(group)
+    }
 }

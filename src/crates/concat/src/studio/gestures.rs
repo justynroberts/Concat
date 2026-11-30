@@ -73,6 +73,12 @@ impl Studio {
             }
         } else if already {
             self.selection.clone()
+        } else if edge < 0
+            && let Some(group) = self.recording_group(id)
+        {
+            // A recording moves, copies and deletes as one: a press on
+            // any of its clips takes them all. Shift or Cmd picks one.
+            group
         } else {
             vec![id.to_owned()]
         };

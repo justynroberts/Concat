@@ -685,8 +685,64 @@ pub fn restyle(editor: &mut dyn Editor, file: &mut TakeFile) -> Result<(), Strin
     Ok(())
 }
 
-/// One recording laid out: its screen keyed and framed, its pointer and
-/// rings made, its camera placed. A recording whose screen has been
+/// A clip of a recording on the timeline: where it lies, and how far into
+/// the recording the part it shows begins, in seconds.
+struct Placed {
+    id: String,
+    start: f64,
+    end: f64,
+    offset: f64,
+}
+
+fn placed(model: &Model, name: &str) -> Vec<Placed> {
+    let mut found: Vec<Placed> = model
+        .items
+        .iter()
+        .filter(|(_, item)| item.name == name)
+        .map(|(id, item)| Placed {
+            id: id.to_string(),
+            start: item.start.display_seconds(),
+            end: (item.start + item.len).display_seconds(),
+            offset: item.offset.display_seconds(),
+        })
+        .collect();
+    found.sort_by(|a, b| a.start.total_cmp(&b.start));
+    found
+}
+
+/// A plan's keys, at shares of the whole recording `duration` long, as
+/// shares of the part of it a clip shows: `length` seconds from `from`.
+fn window(values: &[concat_take::Key], duration: f64, from: f64, length: f64) -> Vec<concat_take::Key> {
+    if values.is_empty() || length <= 0.0 {
+        return Vec::new();
+    }
+    let value_at = |time: f64| {
+        let share = time / duration;
+        let after = values.iter().position(|&(at, _)| at >= share);
+        match after {
+            None => values[values.len() - 1].1,
+            Some(0) => values[0].1,
+            Some(next) => {
+                let (a, b) = (values[next - 1], values[next]);
+                let span = (b.0 - a.0).max(1e-9);
+                a.1 + (b.1 - a.1) * (share - a.0) / span
+            }
+        }
+    };
+    let mut out = vec![(0.0, value_at(from))];
+    for &(share, value) in values {
+        let time = share * duration;
+        if time > from && time < from + length {
+            out.push(((time - from) / length, value));
+        }
+    }
+    out.push((1.0, value_at(from + length)));
+    out
+}
+
+/// One recording laid out: every clip of its screen on the timeline (a
+/// copy pasted is laid out as the original is), with its pointer, rings
+/// and zooms, and its camera placed. A recording whose screen has been
 /// deleted from the timeline is passed over.
 fn lay_out(
     editor: &mut dyn Editor,
@@ -698,160 +754,176 @@ fn lay_out(
     let take = PathBuf::from(&entry.folder);
     let tag = suffix(index);
     let model = editor.model();
-    let screen = named(&model, &format!("Screen{tag}"))
-        .into_iter()
-        .chain(if index == 0 {
-            named(&model, "screen.mp4")
-        } else {
-            Vec::new()
-        })
-        .next();
-    let Some(screen) = screen else {
+    let mut screens = placed(&model, &format!("Screen{tag}"));
+    if index == 0 {
+        screens.extend(placed(&model, "screen.mp4"));
+    }
+    let Some(first) = screens.first() else {
         return if index == 0 {
             Err("this project has no screen clip to style".to_owned())
         } else {
             Ok(())
         };
     };
+    entry.at = first.start - first.offset;
     let (meta, input) = concat_take::read(&take)?;
     let (zoom, cursor, layout) = settings(style);
-    let at = entry.at;
+    let source = (f64::from(meta.width), f64::from(meta.height));
+    let planned = concat_take::segments(&input, &zoom, source, meta.duration);
 
     // The zooms: the Zoom clips as they were left, while the choices they
     // were made for hold; otherwise planned afresh and their clips made again.
     let wanted = [style.zoom, style.zoom_amount, style.zoom_pace];
     let zoom_name = format!("Zoom{tag}");
-    let markers = spans(&editor.model(), &zoom_name);
-    let kept_zooms = entry.zooms == Some(wanted);
-    let shots = if kept_zooms {
-        let source = (f64::from(meta.width), f64::from(meta.height));
-        let planned = concat_take::segments(&input, &zoom, source, meta.duration);
-        Some(shots_of(&markers, at, meta.duration, &planned, &zoom, source))
-    } else {
-        if !markers.is_empty() {
-            let ids: Vec<&String> = markers.iter().map(|(id, _, _)| id).collect();
-            editor.apply(json!({ "op": "removeClips", "clipIds": ids, "ripple": false }))?;
+    let fresh = entry.zooms != Some(wanted);
+    if fresh {
+        let old: Vec<String> = named(&editor.model(), &zoom_name);
+        if !old.is_empty() {
+            editor.apply(json!({ "op": "removeClips", "clipIds": old, "ripple": false }))?;
         }
-        None
-    };
-    let plan = concat_take::plan_shots(
-        &meta, &input, &zoom, &cursor, &layout, frame.0, frame.1, shots,
-    );
-    if !kept_zooms {
-        let mut free = at;
-        for shot in &plan.segments {
-            let start = (at + shot.start).max(free);
-            let end = at + shot.end.min(plan.duration);
-            if end - start < 0.1 {
-                continue;
-            }
-            add_marked(editor, "Zoom", start, end - start, &zoom_name, json!({
-                "kind": "square", "width": 0.001, "height": 0.001, "fill": "", "stroke": "" }))?;
-            free = end;
-        }
-        entry.zooms = Some(wanted);
     }
-
-    // The screen: its keys drawn again, and the frame it is seen through.
-    let mut commands = Vec::new();
-    for property in ["scale", "offsetX", "offsetY"] {
-        commands.push(json!({ "op": "clearClipKeys", "clipId": screen, "property": property }));
-    }
-    commands.extend(keys(&screen, "scale", &plan.screen_scale));
-    commands.extend(keys(&screen, "offsetX", &plan.screen_x));
-    commands.extend(keys(&screen, "offsetY", &plan.screen_y));
-    batch(editor, commands)?;
-
-    let roundness = [0.0, 0.035, 0.08][style.corners.min(2)];
-    editor.apply(json!({ "op": "updateClip", "clipId": screen, "patch": { "masks": [{
-        "name": "Frame",
-        "source": { "kind": "shape", "shape": "rectangle",
-                    "width": plan.frame_size.0, "height": plan.frame_size.1, "roundness": roundness },
-        "mode": "add", "x": 0.0, "y": 0.0, "rotation": 0.0, "scale": 1.0,
-        "feather": 0.0, "expand": 0.0, "opacity": 1.0, "invert": false,
-    }] } }))?;
-    if let Some(mask) = first_mask(&editor.model(), &screen) {
-        let mut commands = Vec::new();
-        for (number, values) in [
-            ("x", &plan.frame_x),
-            ("y", &plan.frame_y),
-            ("scale", &plan.frame_scale),
-        ] {
-            for &(key_at, value) in values {
-                commands.push(
-                    json!({ "op": "setMaskKey", "clipId": screen, "maskId": mask,
-                    "number": number, "at": key_at, "value": value, "ease": [0.0, 0.0, 1.0, 1.0] }),
-                );
-            }
-        }
-        batch(editor, commands)?;
-    }
-
-    // The pointer, on the first recording's pointer lane, or a lane of its
-    // own above everything for the first.
-    let (name, bytes) = if style.cursor_style == 1 {
+    let (pointer_name, pointer_bytes) = if style.cursor_style == 1 {
         ("pointer-light.png", POINTER_LIGHT)
     } else {
         ("pointer.png", POINTER_DARK)
     };
-    let picture = kept(editor, name, bytes)?;
-    let first_pointer = lane_of(&editor.model(), "Pointer");
-    let lane_given = first_pointer.is_some();
-    if let Some(pointer) = place(editor, &picture, at, first_pointer)? {
-        if !lane_given {
-            editor.apply(json!({ "op": "moveClipsToNewTrack", "moves": [{ "clipId": pointer, "start": at }] }))?;
+    let picture = kept(editor, pointer_name, pointer_bytes)?;
+
+    for screen in &screens {
+        // Where the recording's first instant lies, and the part shown.
+        let at = screen.start - screen.offset;
+        let (from, length) = (screen.offset, screen.end - screen.start);
+        let shots = if fresh {
+            None
+        } else {
+            let mine: Vec<(String, f64, f64)> = spans(&editor.model(), &zoom_name)
+                .into_iter()
+                .filter(|(_, start, end)| *end > screen.start && *start < screen.end)
+                .collect();
+            Some(shots_of(&mine, at, meta.duration, &planned, &zoom, source))
+        };
+        let plan = concat_take::plan_shots(
+            &meta, &input, &zoom, &cursor, &layout, frame.0, frame.1, shots,
+        );
+        let windowed = |values: &[concat_take::Key]| window(values, plan.duration, from, length);
+
+        // The screen: its keys drawn again, and the frame it is seen through.
+        let mut commands = Vec::new();
+        for property in ["scale", "offsetX", "offsetY"] {
+            commands.push(json!({ "op": "clearClipKeys", "clipId": screen.id, "property": property }));
         }
-        let have = editor
-            .model()
-            .items
-            .iter()
-            .find(|(id, _)| id.to_string() == pointer)
-            .map(|(_, item)| concat_doc::TickDur::from(item.len).display_seconds());
-        if let Some(have) = have
-            && (have - plan.duration).abs() > 0.01
-        {
-            editor.apply(json!({ "op": "trimClip", "clipId": pointer, "edge": "end",
-                                 "delta": plan.duration - have, "ripple": false }))?;
-        }
-        let mut commands = vec![
-            json!({ "op": "updateClip", "clipId": pointer, "patch": { "name": format!("Pointer{tag}") } }),
-        ];
-        commands.extend(keys(&pointer, "offsetX", &plan.pointer_x));
-        commands.extend(keys(&pointer, "offsetY", &plan.pointer_y));
-        commands.extend(keys(&pointer, "scale", &plan.pointer_scale));
-        commands.extend(keys(&pointer, "opacity", &plan.pointer_opacity));
+        commands.extend(keys(&screen.id, "scale", &windowed(&plan.screen_scale)));
+        commands.extend(keys(&screen.id, "offsetX", &windowed(&plan.screen_x)));
+        commands.extend(keys(&screen.id, "offsetY", &windowed(&plan.screen_y)));
         batch(editor, commands)?;
-    }
-    if style.click_rings == 1 {
-        // Each ring until the next click at most, so they share one lane.
-        let starts: Vec<f64> = plan
-            .rings
-            .iter()
-            .map(|ring| at + ring.time.min((plan.duration - 0.45).max(0.0)))
-            .collect();
-        for (number, ring) in plan.rings.iter().enumerate() {
-            let start = starts[number];
-            let next = starts.get(number + 1).copied().unwrap_or(f64::MAX);
-            let duration = (next - start).min(0.45);
-            if duration < 0.08 {
-                continue;
+
+        let roundness = [0.0, 0.035, 0.08][style.corners.min(2)];
+        editor.apply(json!({ "op": "updateClip", "clipId": screen.id, "patch": { "masks": [{
+            "name": "Frame",
+            "source": { "kind": "shape", "shape": "rectangle",
+                        "width": plan.frame_size.0, "height": plan.frame_size.1, "roundness": roundness },
+            "mode": "add", "x": 0.0, "y": 0.0, "rotation": 0.0, "scale": 1.0,
+            "feather": 0.0, "expand": 0.0, "opacity": 1.0, "invert": false,
+        }] } }))?;
+        if let Some(mask) = first_mask(&editor.model(), &screen.id) {
+            let mut commands = Vec::new();
+            for (number, values) in [
+                ("x", &plan.frame_x),
+                ("y", &plan.frame_y),
+                ("scale", &plan.frame_scale),
+            ] {
+                for (key_at, value) in windowed(values) {
+                    commands.push(
+                        json!({ "op": "setMaskKey", "clipId": screen.id, "maskId": mask,
+                        "number": number, "at": key_at, "value": value, "ease": [0.0, 0.0, 1.0, 1.0] }),
+                    );
+                }
             }
-            let made = add_marked(editor, "Click", start, duration, &format!("Click{tag}"), json!({
-                "kind": "circle", "width": 0.05 * ring.zoom, "fill": "",
-                "stroke": "#ffb340", "strokeWidth": 0.006 }))?;
-            if let Some(clip) = made {
-                editor.apply(json!({ "op": "batch", "commands": [
-                    { "op": "setClipTransform", "clipId": clip, "offsetX": ring.x, "offsetY": ring.y },
-                    { "op": "updateClip", "clipId": clip, "patch": { "motion": {
-                        "in": { "kind": "pop", "seconds": 0.18 }, "out": { "kind": "fade", "seconds": 0.25 } } } },
-                ] }))?;
+            batch(editor, commands)?;
+        }
+
+        if fresh {
+            let mut free = screen.start;
+            for shot in &plan.segments {
+                let start = (at + shot.start).max(free);
+                let end = (at + shot.end).min(screen.end);
+                if end - start < 0.1 {
+                    continue;
+                }
+                add_marked(editor, "Zoom", start, end - start, &zoom_name, json!({
+                    "kind": "square", "width": 0.001, "height": 0.001, "fill": "", "stroke": "" }))?;
+                free = end;
             }
         }
+
+        // The pointer, over the part of the screen shown, on the pointer
+        // lane, or a lane of its own above everything for the first.
+        let lane = lane_of(&editor.model(), "Pointer")
+            .or_else(|| family_lane(&editor.model(), "Pointer"));
+        let lane_given = lane.is_some();
+        if let Some(pointer) = place(editor, &picture, screen.start, lane)? {
+            if !lane_given {
+                editor.apply(json!({ "op": "moveClipsToNewTrack", "moves": [{ "clipId": pointer, "start": screen.start }] }))?;
+            }
+            let have = editor
+                .model()
+                .items
+                .iter()
+                .find(|(id, _)| id.to_string() == pointer)
+                .map(|(_, item)| concat_doc::TickDur::from(item.len).display_seconds());
+            if let Some(have) = have
+                && (have - length).abs() > 0.01
+            {
+                editor.apply(json!({ "op": "trimClip", "clipId": pointer, "edge": "end",
+                                     "delta": length - have, "ripple": false }))?;
+            }
+            let mut commands = vec![
+                json!({ "op": "updateClip", "clipId": pointer, "patch": { "name": format!("Pointer{tag}") } }),
+            ];
+            commands.extend(keys(&pointer, "offsetX", &windowed(&plan.pointer_x)));
+            commands.extend(keys(&pointer, "offsetY", &windowed(&plan.pointer_y)));
+            commands.extend(keys(&pointer, "scale", &windowed(&plan.pointer_scale)));
+            commands.extend(keys(&pointer, "opacity", &windowed(&plan.pointer_opacity)));
+            batch(editor, commands)?;
+        }
+
+        if style.click_rings == 1 {
+            // Each ring until the next click at most, so they share one lane.
+            let starts: Vec<f64> = plan
+                .rings
+                .iter()
+                .map(|ring| at + ring.time.min((plan.duration - 0.45).max(0.0)))
+                .collect();
+            for (number, ring) in plan.rings.iter().enumerate() {
+                let start = starts[number];
+                if start < screen.start || start >= screen.end {
+                    continue;
+                }
+                let next = starts.get(number + 1).copied().unwrap_or(f64::MAX);
+                let duration = (next - start).min(0.45).min(screen.end - start);
+                if duration < 0.08 {
+                    continue;
+                }
+                let made = add_marked(editor, "Click", start, duration, &format!("Click{tag}"), json!({
+                    "kind": "circle", "width": 0.05 * ring.zoom, "fill": "",
+                    "stroke": "#ffb340", "strokeWidth": 0.006 }))?;
+                if let Some(clip) = made {
+                    editor.apply(json!({ "op": "batch", "commands": [
+                        { "op": "setClipTransform", "clipId": clip, "offsetX": ring.x, "offsetY": ring.y },
+                        { "op": "updateClip", "clipId": clip, "patch": { "motion": {
+                            "in": { "kind": "pop", "seconds": 0.18 }, "out": { "kind": "fade", "seconds": 0.25 } } } },
+                    ] }))?;
+                }
+            }
+        }
+    }
+    if fresh {
+        entry.zooms = Some(wanted);
     }
 
     // The camera: its corner, its size, its shape and what part of the
     // camera's picture it shows, or hidden.
-    if let Some(camera) = named(&editor.model(), &format!("Camera{tag}")).first() {
+    for camera in &named(&editor.model(), &format!("Camera{tag}")) {
         let (frame_w, frame_h) = (f64::from(frame.0), f64::from(frame.1));
         let picture = concat_host::media::probe(&take.join("camera.mov").to_string_lossy())
             .ok()
