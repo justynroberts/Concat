@@ -221,6 +221,7 @@ component Header inherits Rectangle {
     callback flag-changed(visible: bool, muted: bool, locked: bool);
     callback sized(size: TrackSize);
     callback removed();
+    callback collapse-toggled();
 
     Rectangle {
         x: 0;
@@ -231,7 +232,32 @@ component Header inherits Rectangle {
     }
 
     // What the lane holds, under its switches, where there is room.
-    if root.track.label != "" && root.height >= 40px: Text {
+    // Folded: the chevron to open it again and what the lane is, in a line.
+    if root.track.collapsed: TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.collapse-toggled(); }
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 6px;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                glyph: Glyph.chevron-right;
+                size: 12px;
+                tint: Theme.fg;
+            }
+            Text {
+                text: root.track.label != "" ? root.track.label : I18n.t("trackHeader.lane");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                font-weight: Theme.weight-title;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    if !root.track.collapsed && root.track.label != "" && root.height >= 40px: Text {
         x: 10px;
         y: root.height - self.height - 6px;
         width: root.width - 20px;
@@ -242,7 +268,7 @@ component Header inherits Rectangle {
         overflow: elide;
     }
 
-    row := TouchArea {
+    if !root.track.collapsed: TouchArea {
         HorizontalLayout {
             padding-left: 8px;
             padding-right: 4px;
@@ -261,6 +287,17 @@ component Header inherits Rectangle {
             // from the switches pressed all day, the way a form keeps
             // Delete away from Save. A narrow column takes the squeeze from
             // the gap, not from either end.
+
+            VerticalLayout {
+                alignment: start;
+                IconButton {
+                    glyph: Glyph.chevron-down;
+                    label: I18n.t("trackHeader.collapse");
+                    icon-size: 12px;
+                    idle: Theme.fg;
+                    clicked => { root.collapse-toggled(); }
+                }
+            }
 
             VerticalLayout {
                 alignment: start;
@@ -353,6 +390,7 @@ export component TrackHeaders inherits Rectangle {
     callback flag-changed(index: int, visible: bool, muted: bool, locked: bool);
     callback sized(index: int, size: TrackSize);
     callback removed(index: int);
+    callback collapse-toggled(index: int);
 
     clip: true;
 
@@ -391,6 +429,7 @@ export component TrackHeaders inherits Rectangle {
             }
             sized(size) => { root.sized(index, size); }
             removed => { root.removed(index); }
+            collapse-toggled => { root.collapse-toggled(index); }
         }
 
         // The bar, over the rows and under the corner. On the trailing edge,

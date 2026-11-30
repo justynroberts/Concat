@@ -2816,6 +2816,14 @@ impl Studio {
         }
     }
 
+    /// Folds the lane at `row` to a thin strip, or opens it again.
+    pub fn toggle_lane_collapsed(&mut self, row: i32) {
+        if let Some(lane) = self.row_track(row) {
+            let view = self.lanes.lane_view.entry(lane.to_string()).or_default();
+            view.collapsed = !view.collapsed;
+        }
+    }
+
     pub fn set_lane_size(&mut self, row: i32, size: TrackSize) {
         if let Some(lane) = self.row_track(row) {
             self.lanes

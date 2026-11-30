@@ -217,7 +217,7 @@ component Clip inherits Rectangle {
     /// header is too short for a square the word fits, so there it keeps
     /// the width it always had and stays a little wider than tall.
     property <length> chip: Math.min(root.header-h - 5px, 20px);
-    property <length> chip-w: Math.max(root.chip, 14px);
+    property <length> chip-w: Math.max(root.chip * 1.7, 22px);
     property <length> body-h: Math.max(0px, root.height - root.header-h);
     /// The sound band at the foot of a video clip: its file's waveform
     /// under its frames, a third of the body and never a sliver. A video
@@ -553,15 +553,17 @@ component Clip inherits Rectangle {
             width: root.chip-w;
             height: root.chip;
             border-radius: Theme.r-xs;
-            background: Theme.clip-chip;
+            // FinCut: amber, so an effect is seen at a glance.
+            background: #ffb340;
 
             Text {
                 x: 0;
                 y: 0;
                 width: parent.width;
                 height: parent.height;
-                text: "fx";
-                color: Theme.clip-ink;
+                text: "FX";
+                font-weight: 700;
+                color: #1a1408;
                 // Not a step of the scale: it is sized to the chip it is
                 // centred in, the way a glyph is, and moves with that and not
                 // with the type - 9px in a video header's 12px chip, up to
@@ -571,6 +573,16 @@ component Clip inherits Rectangle {
                 vertical-alignment: center;
             }
         }
+    }
+
+    // FinCut: a clip with effects carries an amber stripe along its foot,
+    // seen even where the clip is too short for its chip.
+    if root.item.fx: Rectangle {
+        x: 0;
+        y: root.height - 3px;
+        width: root.width;
+        height: 3px;
+        background: #ffb340;
     }
 
     // ── outline ──────────────────────────────────────────────────────────
@@ -984,9 +996,10 @@ component Clip inherits Rectangle {
             y: 0;
             width: parent.width;
             height: parent.height;
+            // FinCut: cyan and plain to see, rather than a faint wash.
             background: (root.trans-active || root.item.transition-selected)
-                ? Theme.accent.with-alpha(0.18)
-                : Theme.transition-out.with-alpha(0.15);
+                ? Theme.accent.with-alpha(0.35)
+                : #3ad3e6.with-alpha(0.32);
         }
 
         // Top and bottom accent guide borders
@@ -994,19 +1007,28 @@ component Clip inherits Rectangle {
             x: 0;
             y: 0;
             width: parent.width;
-            height: 1px;
+            height: 2px;
             background: (root.trans-active || root.item.transition-selected)
                 ? Theme.accent
-                : Theme.transition-in.with-alpha(0.4);
+                : #3ad3e6;
         }
         Rectangle {
             x: 0;
-            y: parent.height - 1px;
+            y: parent.height - 2px;
             width: parent.width;
-            height: 1px;
+            height: 2px;
             background: (root.trans-active || root.item.transition-selected)
                 ? Theme.accent
-                : Theme.transition-in.with-alpha(0.4);
+                : #3ad3e6;
+        }
+
+        // The transition's mark in the band, where there is room for it.
+        if parent.width > 22px && parent.height > 20px: Icon {
+            x: (parent.width - self.width) / 2;
+            y: 4px;
+            glyph: Glyph.transition;
+            size: 12px;
+            tint: #3ad3e6;
         }
 
         // Center cut seam line

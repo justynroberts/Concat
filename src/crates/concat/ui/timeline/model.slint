@@ -79,6 +79,8 @@ export struct TrackData {
     /// a recording's Camera, Pointer, Screen or Clicks by name, otherwise
     /// Video, Audio, Titles, Shapes, Effects or Captions by kind.
     label: string,
+    /// Folded to a thin strip, its clips still there, for a clearer stack.
+    collapsed: bool,
 }
 
 /// A media item's filmstrip and the window of it one clip shows.

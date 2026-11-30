@@ -35,6 +35,8 @@ const ZOOM_STEP: f32 = 1.4;
 pub struct LaneView {
     pub locked: bool,
     pub size: TrackSize,
+    /// Folded to a thin strip.
+    pub collapsed: bool,
 }
 
 impl Default for LaneView {
@@ -42,6 +44,7 @@ impl Default for LaneView {
         Self {
             locked: false,
             size: TrackSize::Auto,
+            collapsed: false,
         }
     }
 }

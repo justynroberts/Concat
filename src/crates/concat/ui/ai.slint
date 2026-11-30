@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+// FinCut's AI page: Claude asked to build or change the open video through
+// FinCut's own MCP tools. The window saves the project and lets it go while
+// Claude works on it, then opens it again with the changes; see src/ai.rs.
+
+import { I18n } from "i18n.slint";
+import { Theme } from "theme/theme.slint";
+import { Button, Field } from "primitives/modal.slint";
+
+export global Ai {
+    /// How Claude is reached: 0 Claude Code in the background (claude -p),
+    /// 1 the same with an Anthropic API key, 2 Claude Code in Terminal.
+    in property <int> provider;
+    /// An Anthropic API key is in the Keychain.
+    in property <bool> has-key;
+    /// The claude command was found.
+    in property <bool> found: true;
+    /// Claude is working on the project.
+    in property <bool> running;
+    /// Claude is working in Terminal; the project comes back on Reopen.
+    in property <bool> in-terminal;
+    /// What Claude has said and done this run, latest last.
+    in property <string> log;
+    /// One line on where the run is.
+    in property <string> status;
+    /// The project as it was before Claude's last run can be put back.
+    in property <bool> can-undo;
+
+    callback choose-provider(int);
+    callback send(string);
+    callback cancel();
+    callback undo();
+    callback save-key(string);
+    callback reopen();
+}
+
+component Example inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 26px;
+    border-radius: 13px;
+    background: touch.has-hover ? Theme.field-hover : Theme.field;
+    border-width: 1px;
+    border-color: Theme.line;
+    animate background { duration: 100ms; }
+    label := Text {
+        x: 11px;
+        width: parent.width - 22px;
+        y: (parent.height - self.height) / 2;
+        text: root.text;
+        color: Theme.fg;
+        font-size: Theme.fs-sm;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// The library's AI page.
+export component AiPage inherits VerticalLayout {
+    property <string> draft;
+    property <string> key;
+    property <bool> ready: Ai.found && !Ai.running && !Ai.in-terminal
+        && (Ai.provider != 1 || Ai.has-key);
+
+    padding: 12px;
+    spacing: 10px;
+    alignment: start;
+
+    Text {
+        text: I18n.t("ai.title");
+        color: Theme.fg;
+        font-size: Theme.fs-lg;
+        font-weight: Theme.weight-title;
+    }
+    Text {
+        text: Ai.provider == 2 ? I18n.t("ai.aboutTerminal")
+            : Ai.provider == 1 ? I18n.t("ai.aboutApi")
+            : I18n.t("ai.aboutClaude");
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        wrap: word-wrap;
+    }
+
+    if !Ai.found: Text {
+        text: I18n.t("ai.notFound");
+        color: Theme.danger;
+        font-size: Theme.fs-sm;
+        wrap: word-wrap;
+    }
+
+    if Ai.provider == 1: HorizontalLayout {
+        spacing: 6px;
+        Field {
+            secret: true;
+            technical: true;
+            placeholder: Ai.has-key ? I18n.t("ai.keySaved") : "sk-ant-…";
+            edited(text) => { root.key = text; }
+        }
+        Button {
+            label: I18n.t("ai.saveKey");
+            enabled: root.key != "";
+            clicked => { Ai.save-key(root.key); root.key = ""; }
+        }
+    }
+
+    // The ask: several lines, wrapped.
+    Rectangle {
+        height: 110px;
+        border-radius: Theme.r;
+        background: Theme.field;
+        border-width: 1px;
+        border-color: prompt.has-focus ? Theme.accent : Theme.line;
+        clip: true;
+        TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => { prompt.focus(); }
+        }
+        if root.draft == "": Text {
+            x: 10px;
+            y: 8px;
+            width: parent.width - 20px;
+            text: I18n.t("ai.placeholder");
+            color: Theme.fg-muted;
+            font-size: Theme.fs;
+            wrap: word-wrap;
+        }
+        prompt := TextInput {
+            x: 10px;
+            y: 8px;
+            width: parent.width - 20px;
+            height: parent.height - 16px;
+            text <=> root.draft;
+            color: Theme.fg;
+            font-size: Theme.fs;
+            wrap: word-wrap;
+            single-line: false;
+            enabled: !Ai.running;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        Example { horizontal-stretch: 1; text: I18n.t("ai.exampleHighlight"); clicked => { root.draft = self.text; } }
+        Example { horizontal-stretch: 1; text: I18n.t("ai.exampleTitle"); clicked => { root.draft = self.text; } }
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        Example { horizontal-stretch: 1; text: I18n.t("ai.examplePauses"); clicked => { root.draft = self.text; } }
+        Example { horizontal-stretch: 1; text: I18n.t("ai.exampleVertical"); clicked => { root.draft = self.text; } }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        Button {
+            label: Ai.provider == 2 ? I18n.t("ai.openTerminal") : I18n.t("ai.send");
+            primary: true;
+            enabled: root.ready && (root.draft != "" || Ai.provider == 2);
+            clicked => { Ai.send(root.draft); }
+        }
+        if Ai.can-undo: Button {
+            label: I18n.t("ai.undo");
+            ghost: true;
+            enabled: !Ai.running && !Ai.in-terminal;
+            clicked => { Ai.undo(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+
+    if Ai.log != "": Rectangle {
+        height: 180px;
+        border-radius: Theme.r;
+        background: Theme.well;
+        clip: true;
+        Flickable {
+            viewport-height: log.preferred-height + 16px;
+            log := Text {
+                x: 10px;
+                y: 8px;
+                width: parent.width - 20px;
+                text: Ai.log;
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+/// Over the whole window while Claude has the project.
+export component AiOverlay inherits Rectangle {
+    background: Theme.overlay;
+    TouchArea { }
+
+    card := Rectangle {
+        width: Math.min(560px, root.width - 48px);
+        height: Math.min(420px, root.height - 48px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Theme.sheet;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.line-strong;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000059;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                dot := Rectangle {
+                    width: 10px;
+                    height: 10px;
+                    y: 5px;
+                    border-radius: 5px;
+                    background: Theme.accent;
+                    property <bool> bright: true;
+                    opacity: self.bright ? 1.0 : 0.35;
+                    animate opacity { duration: 800ms; easing: ease-in-out; iteration-count: -1; direction: alternate; }
+                    init => { self.bright = false; }
+                }
+                Text {
+                    text: Ai.in-terminal ? I18n.t("ai.workingTerminal") : I18n.t("ai.working");
+                    color: Theme.fg;
+                    font-size: Theme.fs-lg;
+                    font-weight: Theme.weight-title;
+                }
+            }
+            Text {
+                text: Ai.status;
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: Theme.r;
+                background: Theme.well;
+                clip: true;
+                Flickable {
+                    viewport-height: Math.max(self.height, words.preferred-height + 16px);
+                    viewport-y: Math.min(0px, self.height - self.viewport-height);
+                    words := Text {
+                        x: 10px;
+                        y: 8px;
+                        width: parent.width - 20px;
+                        text: Ai.log;
+                        color: Theme.fg;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 6px;
+                if Ai.in-terminal: Button {
+                    label: I18n.t("ai.reopen");
+                    primary: true;
+                    clicked => { Ai.reopen(); }
+                }
+                Button {
+                    label: I18n.t("ai.cancel");
+                    ghost: true;
+                    clicked => { Ai.cancel(); }
+                }
+            }
+        }
+    }
+}

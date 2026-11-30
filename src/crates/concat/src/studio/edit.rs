@@ -212,6 +212,13 @@ impl Studio {
             .is_some_and(|view| view.locked)
     }
 
+    pub(super) fn lane_collapsed(&self, track_id: &str) -> bool {
+        self.lanes
+            .lane_view
+            .get(track_id)
+            .is_some_and(|view| view.collapsed)
+    }
+
     pub(super) fn lane_size(&self, track_id: &str) -> TrackSize {
         self.lanes
             .lane_view
@@ -223,6 +230,9 @@ impl Studio {
     /// thing on it, without the lanes having to be typed. An empty one takes
     /// the middle size.
     pub(super) fn lane_height(&self, lane: LaneId) -> f32 {
+        if self.lane_collapsed(&lane.to_string()) {
+            return LANE_FOLDED;
+        }
         match self.lane_size(&lane.to_string()) {
             TrackSize::Small => LANE_SMALL,
             TrackSize::Medium => LANE_MEDIUM,

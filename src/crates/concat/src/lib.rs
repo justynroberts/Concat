@@ -31,6 +31,7 @@ mod ui {
     slint::include_modules!();
 }
 
+mod ai;
 mod batch_volume;
 mod chips;
 mod doc_view;
@@ -1416,6 +1417,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             state.track_flags(row, visible, muted, locked);
         }
     ));
+    editor.on_track_collapse_toggled(on_window!(|state, row: i32| {
+        state.toggle_lane_collapsed(row);
+    }));
     editor.on_track_sized(on_window!(|state, row: i32, size: TrackSize| {
         state.set_lane_size(row, size);
     }));
@@ -2536,6 +2540,45 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     );
     // For as long as the window: a timer stops when it is dropped.
     std::mem::forget(watch);
+
+    // The AI page: Claude, run on the open project.
+    {
+        let page = app.global::<crate::ui::Ai>();
+        page.set_found(crate::ai::claude().is_some());
+        page.set_has_key(crate::ai::key().is_some());
+        page.on_choose_provider(on_window!(|state, provider: i32| {
+            state.ai_choose(provider);
+        }));
+        page.on_send(on_window!(|state, ask: SharedString| {
+            state.ai_send(ask.as_str());
+        }));
+        page.on_cancel(on_window!(|state| {
+            state.ai_cancel();
+        }));
+        page.on_reopen(on_window!(|state| {
+            state.ai_reopen();
+        }));
+        page.on_undo(on_window!(|state| {
+            state.ai_undo();
+        }));
+        let weak = app.as_weak();
+        page.on_save_key(on_window!(|state, key: SharedString| {
+            state.ai_save_key(key.as_str());
+            if let Some(app) = weak.upgrade() {
+                app.global::<crate::ui::Ai>().set_has_key(crate::ai::key().is_some());
+            }
+        }));
+        let poll = on_window!(|state| {
+            state.ai_poll();
+        });
+        let ai_watch = slint::Timer::default();
+        ai_watch.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(300),
+            move || poll(),
+        );
+        std::mem::forget(ai_watch);
+    }
     app.on_settings_version_chosen(on_window!(|state, index: i32| {
         state.handle(Msg::Settings(SettingsMsg::VersionChosen(index)));
     }));

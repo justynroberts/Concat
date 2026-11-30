@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
 
+import { Ai, AiPage } from "../ai.slint";
 import { I18n } from "../i18n.slint";
 import { Theme, Fmt, Glyph, Icon, Payload, Tip } from "../primitives/primitives.slint";
 import { Pane, PaneScroll } from "pane.slint";
@@ -2044,6 +2045,13 @@ export component MediaPane inherits Rectangle {
                             current: root.tab == 10;
                             clicked => { root.tab = 10; }
                         }
+                        // Claude, asked to build or change the video.
+                        LibraryTab {
+                            glyph: Glyph.sparkle;
+                            label: I18n.t("ai.tab");
+                            current: root.tab == 11;
+                            clicked => { root.tab = 11; }
+                        }
                         // Beside Media: the page
                         // number is the last one handed out, not the place.
                         LibraryTab {
@@ -2522,6 +2530,17 @@ export component MediaPane inherits Rectangle {
                         CategoryRow { height: 24px; label: I18n.t("style.captions"); current: root.style-section == 5; clicked => { root.style-section = 5; } }
                     }
 
+                    if root.tab == 11: VerticalLayout {
+                        spacing: 1px;
+                        CategoryHeading {
+                            height: 26px;
+                            title: I18n.t("ai.tab");
+                        }
+                        CategoryRow { height: 24px; label: I18n.t("ai.providerClaude"); current: Ai.provider == 0; clicked => { Ai.choose-provider(0); } }
+                        CategoryRow { height: 24px; label: I18n.t("ai.providerApi"); current: Ai.provider == 1; clicked => { Ai.choose-provider(1); } }
+                        CategoryRow { height: 24px; label: I18n.t("ai.providerTerminal"); current: Ai.provider == 2; clicked => { Ai.choose-provider(2); } }
+                    }
+
                     if root.tab == 6: VerticalLayout {
                         spacing: 1px;
                         CategoryHeading {
@@ -2942,6 +2961,8 @@ export component MediaPane inherits Rectangle {
                     glyph: Glyph.slot;
                     text: I18n.t("mediaPane.noTemplatesYetMark");
                 }
+
+                if root.tab == 11: AiPage { }
 
                 if root.tab == 10: StylePage {
                     available: root.style-available;

@@ -55,6 +55,7 @@ impl Studio {
         self.publish_lanes(app, models);
         self.publish_chrome(app, models);
         self.publish_dock(app, models);
+        self.publish_ai(app);
     }
 
     /// The bin's cards and nothing else: what the scrub copies' progress
@@ -285,6 +286,7 @@ impl Studio {
                         top,
                         shows_eye,
                         label: label.as_str().into(),
+                        collapsed: self.lane_collapsed(&key),
                     };
                     top += height;
                     row

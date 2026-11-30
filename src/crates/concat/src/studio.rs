@@ -90,6 +90,7 @@ mod speech;
 mod speed_curve_tests;
 mod stage;
 mod take_style;
+mod ai_page;
 mod text;
 mod toast;
 pub use toast::ToastState;
@@ -149,6 +150,8 @@ pub const MIN_DURATION: f32 = 1.0 / 60.0;
 const LANE_LARGE: f32 = 108.0;
 const LANE_MEDIUM: f32 = 80.0;
 const LANE_SMALL: f32 = 44.0;
+/// A folded lane: its header's one line, and its clips as a thin band.
+const LANE_FOLDED: f32 = 24.0;
 
 /// How long a title runs when it is placed: long enough to read, short
 /// enough that trimming it is a nudge rather than a fight.
@@ -1045,6 +1048,8 @@ pub struct Studio {
 
     // ── the edit ──
     pub session: Option<Session>,
+    /// The AI page: Claude, and the project it has while it has it.
+    pub ai: crate::ai::Ai,
     /// A copy of the document a gesture is changing. `doc()` reads it
     /// while it exists; a command replaces it.
     pub echo: Option<Doc>,
@@ -2951,6 +2956,7 @@ impl Studio {
             prefs,
             library: Default::default(),
             session: None,
+            ai: crate::ai::Ai::default(),
             echo: None,
             document: Document::default(),
             dirty: false,

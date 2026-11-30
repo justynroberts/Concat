@@ -88,6 +88,7 @@ import { CaptionStyles } from "dialogs/captions.slint";
 import { Meters } from "timeline/vu-meter.slint";
 import { MotionPose, MotionTile, MotionTiles } from "inspector/motion-picker.slint";
 import { Workspace } from "workspace/workspace.slint";
+import { Ai, AiOverlay } from "ai.slint";
 import {
     Backdrop,
     BackdropData,
@@ -118,6 +119,7 @@ import {
 import { SpeedRamp } from "inspector/speed-ramp.slint";
 
 export {
+    Ai,
     Curves,
     Fmt,
     Focus,
@@ -1216,6 +1218,64 @@ export component App inherits Window {
         y: 0;
         width: root.width;
         height: root.height;
+    }
+
+    // Claude at work on the project: over everything until it is back.
+    if Ai.running || Ai.in-terminal: AiOverlay {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+    }
+
+    // FinCut's splash: the mark and its name for a moment while the window
+    // comes up, then gone. Not drawn at all once it has faded.
+    property <bool> splash-up: true;
+    property <bool> splash-gone: false;
+    if !root.splash-gone: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: Theme.page;
+        opacity: root.splash-up ? 1.0 : 0.0;
+        animate opacity { duration: 450ms; easing: ease-in; }
+        TouchArea { }
+        VerticalLayout {
+            alignment: center;
+            spacing: 14px;
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    source: @image-url("../../../../fork/icon-256.png");
+                    width: 112px;
+                    height: 112px;
+                }
+            }
+            Text {
+                text: "FinCut";
+                horizontal-alignment: center;
+                color: Theme.fg;
+                font-size: 30px;
+                font-weight: 700;
+            }
+            Text {
+                text: "A remix of Concat";
+                horizontal-alignment: center;
+                color: Theme.fg-muted;
+                font-size: 14px;
+            }
+        }
+    }
+    Timer {
+        interval: 1100ms;
+        running: root.splash-up;
+        triggered => { root.splash-up = false; }
+    }
+    Timer {
+        interval: 1600ms;
+        running: !root.splash-gone;
+        triggered => { root.splash-gone = true; }
     }
 
     // Above the dialogs as well as the workspace. A PopupWindow is its own
