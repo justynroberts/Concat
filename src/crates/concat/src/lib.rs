@@ -2490,6 +2490,19 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.handle(Msg::Settings(SettingsMsg::CheckUpdatesAtLaunch));
     });
     slint::Timer::single_shot(std::time::Duration::from_secs(6), move || look());
+    // A recording stopped from its own bar, or its key, is noticed here
+    // and opened, without coming back to press Stop.
+    let poll = on_window!(|state| {
+        state.handle(Msg::Start(StartMsg::RecordPoll));
+    });
+    let watch = slint::Timer::default();
+    watch.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(400),
+        move || poll(),
+    );
+    // For as long as the window: a timer stops when it is dropped.
+    std::mem::forget(watch);
     app.on_settings_version_chosen(on_window!(|state, index: i32| {
         state.handle(Msg::Settings(SettingsMsg::VersionChosen(index)));
     }));

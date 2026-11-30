@@ -57,6 +57,11 @@ pub enum StartMsg {
     RecordGo,
     /// The recording sheet was dismissed.
     RecordCancel,
+    /// A beat of the clock that watches a recording: one that ended itself
+    /// is opened as a project.
+    RecordPoll,
+    /// Fresh thumbnails for the sheet: their paths by source, or nothing.
+    RecordThumbs(u64, Option<serde_json::Value>),
     OpenRecent(String),
     ForgetRecent(String),
     /// Show a project's folder in the file manager.
@@ -141,6 +146,8 @@ pub struct RecordSource {
     pub id: u32,
     /// What the sheet calls it.
     pub title: String,
+    /// Its picture, once one has come.
+    pub thumb: Option<slint::Image>,
 }
 
 /// The sheet a recording is set up on: what can be recorded, and what is
@@ -167,6 +174,9 @@ pub struct RecordSheet {
     pub countdown: usize,
     /// 0 is off, 1 records the system's sound.
     pub audio: usize,
+    /// Which refresh of the thumbnails is current; one from before is
+    /// dropped when it comes.
+    pub round: u64,
 }
 
 impl Default for RecordSheet {
@@ -182,6 +192,7 @@ impl Default for RecordSheet {
             rate: 1,
             countdown: 1,
             audio: 1,
+            round: 0,
         }
     }
 }
@@ -383,6 +394,36 @@ impl StartPane {
             },
             StartMsg::RecordGo => self.record_go(studio),
             StartMsg::RecordCancel => self.record.open = false,
+            StartMsg::RecordPoll => {
+                if self
+                    .recording
+                    .as_mut()
+                    .is_some_and(|recording| recording.ended())
+                {
+                    self.record(studio);
+                }
+            }
+            StartMsg::RecordThumbs(round, paths) => {
+                if round == self.record.round {
+                    if let Some(paths) = paths {
+                        for source in &mut self.record.sources {
+                            let key = format!(
+                                "{}-{}",
+                                if source.window { "window" } else { "display" },
+                                source.id
+                            );
+                            if let Some(path) = paths[&key].as_str() {
+                                source.thumb = slint::Image::load_from_path(Path::new(path)).ok();
+                            }
+                        }
+                        Self::sweep_thumbs(round);
+                    }
+                    // While the sheet is up, the pictures stay live.
+                    if self.record.open {
+                        self.fetch_thumbs(1500);
+                    }
+                }
+            }
             StartMsg::ImportCapcut => {
                 let title = t("start.importCapcut");
                 let drafts = concat_host::capcut::drafts_folder()
@@ -616,9 +657,23 @@ impl StartPane {
         } else {
             self.location.clone()
         };
-        let made = recording
-            .stop()
-            .and_then(|stopped| Ok((Self::project_of_take(&take, &location)?, stopped)));
+        let ended = match recording.stop() {
+            Ok(ended) => ended,
+            Err(error) => {
+                studio.notify(&tf("start.recordingFailed", &[&error]), true);
+                return;
+            }
+        };
+        // Back before Start, or Discard: nothing to open.
+        match ended["event"].as_str() {
+            Some("cancelled") => return,
+            Some("discarded") => {
+                studio.notify(&t("record.discarded"), false);
+                return;
+            }
+            _ => {}
+        }
+        let made = Self::project_of_take(&take, &location).map(|path| (path, ended));
         match made {
             Ok((path, stopped)) => {
                 if let Err(error) = studio.open_project_at(&path) {
@@ -670,6 +725,7 @@ impl StartPane {
                     window: false,
                     id,
                     title: tf("record.display", &[&text(display, "name")]),
+                    thumb: None,
                 });
             }
         }
@@ -690,6 +746,7 @@ impl StartPane {
                 window: true,
                 id,
                 title: tf("record.window", &[&named]),
+                thumb: None,
             });
         }
         if sources.is_empty() {
@@ -713,6 +770,44 @@ impl StartPane {
         self.record.camera = self.record.camera.min(self.record.cameras.len());
         self.record.microphone = self.record.microphone.min(self.record.microphones.len());
         self.record.open = true;
+        self.fetch_thumbs(0);
+    }
+
+    /// Where the sheet's thumbnails are written.
+    fn thumbs_dir() -> PathBuf {
+        std::env::temp_dir().join("fincut-thumbs")
+    }
+
+    /// Asks the recorder for fresh thumbnails, after `delay_ms`, as a new
+    /// round: each round's files have names of their own, since a picture
+    /// read from a path is kept by that path.
+    fn fetch_thumbs(&mut self, delay_ms: u64) {
+        self.record.round += 1;
+        let round = self.record.round;
+        crate::host::spawn_long(
+            move || {
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                concat_host::capture::thumbnails(&Self::thumbs_dir(), &format!("r{round}")).ok()
+            },
+            move |studio, _, _, paths| {
+                studio.handle(crate::panes::Msg::Start(StartMsg::RecordThumbs(
+                    round, paths,
+                )));
+            },
+        );
+    }
+
+    /// Removes the thumbnails of rounds before `round`.
+    fn sweep_thumbs(round: u64) {
+        let keep = format!("r{round}-");
+        if let Ok(entries) = std::fs::read_dir(Self::thumbs_dir()) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.starts_with('r') && !name.starts_with(&keep) {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
     }
 
     /// Start, on the sheet: the countdown runs over the screen being
@@ -742,10 +837,7 @@ impl StartPane {
         };
         self.record.open = false;
         match Recording::start(&Self::take_folder(), &options) {
-            Ok((recording, _)) => {
-                self.recording = Some(recording);
-                studio.notify(&t("start.recordingNow"), false);
-            }
+            Ok((recording, _)) => self.recording = Some(recording),
             Err(error) => {
                 log::error!("capture: the recording did not start: {error}");
                 studio.notify(&tf("start.recordingFailed", &[&error]), true);
@@ -869,6 +961,17 @@ impl StartPane {
                     .iter()
                     .map(|source| source.title.clone()),
             ),
+            record_thumbs: slint::ModelRc::from(std::rc::Rc::new(slint::VecModel::from(
+                self.record
+                    .sources
+                    .iter()
+                    .map(|source| crate::ui::RecordThumb {
+                        title: source.title.as_str().into(),
+                        image: source.thumb.clone().unwrap_or_default(),
+                        window: source.window,
+                    })
+                    .collect::<Vec<_>>(),
+            ))),
             record_source: self.record.source as i32,
             record_cameras: names(
                 std::iter::once(t("record.none"))

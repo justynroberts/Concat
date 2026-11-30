@@ -108,6 +108,13 @@ export struct RecentProjectData {
 /// The form, as one struct — the same shape the other sheets use, and for
 /// the same reason: it is one sheet's worth of state and a partial update
 /// is how a panel ends up showing half of two things.
+/// One thing the recorder can record, as the sheet shows it.
+export struct RecordThumb {
+    title: string,
+    image: image,
+    window: bool,
+}
+
 export struct StartData {
     /// The sheet is up. Rust takes it down when the project it describes
     /// opens, so a create that fails leaves the form and its notice where
@@ -121,6 +128,7 @@ export struct StartData {
     record-sheet: bool,
     /// What can be recorded - the displays, then the windows - and which.
     record-sources: [string],
+    record-thumbs: [RecordThumb],
     record-source: int,
     /// The cameras, after "None", and which.
     record-cameras: [string],
@@ -1838,7 +1846,7 @@ component WideHome inherits Rectangle {
         opacity: self.arrived ? 1 : 0;
         animate opacity { duration: 480ms; easing: ease-out; }
 
-        property <int> verbs: 2 + (root.capcut ? 1 : 0) + (root.can-record ? 1 : 0);
+        property <int> verbs: root.capcut ? 3 : 2;
         property <length> verbs-h: self.verbs * 44px + (self.verbs - 1) * 8px;
         property <length> links-h: Links.desk.length * 34px;
         property <length> news-h: 156px;
@@ -1892,13 +1900,6 @@ component WideHome inherits Rectangle {
                 title: I18n.t("start.importCapcut");
                 enabled: !root.busy;
                 clicked => { root.import-capcut(); }
-            }
-
-            if root.can-record: SideButton {
-                glyph: root.recording ? Glyph.stop : Glyph.full-screen;
-                title: root.recording ? I18n.t("start.stopRecording") : I18n.t("start.recordScreen");
-                enabled: !root.busy;
-                clicked => { root.record(); }
             }
 
             Rectangle { vertical-stretch: 1; }
@@ -2350,6 +2351,52 @@ export component StartScreen inherits Rectangle {
 // screen's clothes; it is held here with them for that reason. The window
 // root places it with the other sheets, since a sheet has to be declared
 // where it is drawn, and it is drawn over everything.
+// One thing that can be recorded, as a card: its picture, live while the
+// sheet is up, and its name. The chosen one wears the accent.
+component SourceCard inherits Rectangle {
+    in property <RecordThumb> thumb;
+    in property <bool> chosen;
+    callback clicked();
+
+    border-radius: 10px;
+    background: touch.has-hover ? Theme.field-hover : Theme.field;
+    border-width: root.chosen ? 2px : 1px;
+    border-color: root.chosen ? Theme.accent : Theme.line;
+    animate border-color, background { duration: 120ms; easing: ease-out; }
+
+    Rectangle {
+        x: 6px;
+        y: 6px;
+        width: parent.width - 12px;
+        height: parent.height - 34px;
+        border-radius: 6px;
+        clip: true;
+        background: #00000059;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.thumb.image;
+            image-fit: contain;
+        }
+    }
+
+    Text {
+        x: 10px;
+        y: parent.height - 24px;
+        width: parent.width - 20px;
+        text: root.thumb.title;
+        color: Theme.fg;
+        font-size: Theme.fs-sm;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 // One line of the recording sheet: what is chosen, and the choice.
 component RecordRow inherits HorizontalLayout {
     in property <string> label;
@@ -2381,7 +2428,13 @@ export component RecordDialog inherits Modal {
     open: root.data.record-sheet;
     title: I18n.t("start.recordScreen");
     glyph: Glyph.full-screen;
-    surface-width: Math.min(560px, root.width - 32px);
+    surface-width: Math.min(820px, root.width - 32px);
+
+    property <int> columns: 3;
+    property <length> gap: 10px;
+    property <length> card-w: (root.surface-width - 52px - (root.columns - 1) * root.gap) / root.columns;
+    property <length> card-h: root.card-w * 0.62 + 28px;
+    property <int> rows: Math.ceil(root.data.record-thumbs.length / root.columns);
 
     VerticalLayout {
         padding-left: 26px;
@@ -2399,13 +2452,19 @@ export component RecordDialog inherits Modal {
 
         Rectangle { height: 2px; }
 
-        RecordRow {
-            label: I18n.t("record.source");
-            Select {
-                horizontal-stretch: 1;
-                options: root.data.record-sources;
-                current: root.data.record-source;
-                changed(index) => { root.choose("source", index); }
+        // Everything that can be recorded, as pictures; click one.
+        Flickable {
+            height: Math.min(root.rows * (root.card-h + root.gap), 2 * (root.card-h + root.gap) + root.card-h * 0.5);
+            viewport-height: root.rows * (root.card-h + root.gap);
+
+            for thumb[i] in root.data.record-thumbs: SourceCard {
+                x: Math.mod(i, root.columns) * (root.card-w + root.gap);
+                y: Math.floor(i / root.columns) * (root.card-h + root.gap);
+                width: root.card-w;
+                height: root.card-h;
+                thumb: thumb;
+                chosen: i == root.data.record-source;
+                clicked => { root.choose("source", i); }
             }
         }
 

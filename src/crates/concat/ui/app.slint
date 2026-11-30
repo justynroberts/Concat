@@ -64,6 +64,7 @@ import {
     NewProjectDialog,
     RecordDialog,
     RecentProjectData,
+    RecordThumb,
     StartData,
     StartScreen,
 } from "start.slint";
@@ -178,6 +179,7 @@ export {
     SettingsData,
     ChipOption,
     RecentProjectData,
+    RecordThumb,
     StartData,
     SystemFactData,
     ToastData,
@@ -770,6 +772,9 @@ export component App inherits Window {
                 // waits for it, as the sheet's own × does.
                 can-close: root.export.phase != ExportPhase.running;
                 maximized: root.window-maximized;
+                can-record: root.start.can-record;
+                recording: root.start.recording;
+                record-clicked => { root.start-record(); }
                 begin-drag => { root.titlebar-begin-drag(); }
                 toggle-maximize => { root.titlebar-toggle-maximize(); }
                 minimize => { root.titlebar-minimize(); }

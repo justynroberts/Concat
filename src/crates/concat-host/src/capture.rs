@@ -83,6 +83,20 @@ fn run(arguments: &[&str], wanted: &str) -> Result<Value, String> {
     event_in(&String::from_utf8_lossy(&output.stdout), wanted)
 }
 
+/// A picture of each display and window, written into `dir` and named
+/// `prefix-display-<id>.png` or `prefix-window-<id>.png`: the paths, by
+/// `display-<id>` or `window-<id>`.
+pub fn thumbnails(dir: &Path, prefix: &str) -> Result<Value, String> {
+    let dir = dir.to_string_lossy();
+    run(
+        &[
+            "thumbs", "--dir", &dir, "--prefix", prefix, "--width", "360",
+        ],
+        "thumbs",
+    )
+    .map(|said| said["thumbs"].clone())
+}
+
 /// What can be recorded: the displays and the windows, as the helper
 /// lists them.
 pub fn sources() -> Result<Value, String> {
@@ -134,11 +148,14 @@ pub struct Recording {
     stdin: Option<ChildStdin>,
     events: Receiver<Value>,
     folder: PathBuf,
+    /// What the helper said when it stopped, heard before anyone asked.
+    ended: Option<Value>,
 }
 
 impl Recording {
-    /// Starts recording into `folder`, which is made. Returns once the
-    /// helper says the first frame is on its way, with what it said.
+    /// Starts a recording into `folder`, which is made. Returns once the
+    /// helper says it is ready - its bar up, waiting for Start - or, with
+    /// no bar, that the first frame is on its way.
     pub fn start(folder: &Path, options: &Options) -> Result<(Recording, Value), String> {
         std::fs::create_dir_all(folder)
             .map_err(|error| format!("could not make {}: {error}", folder.display()))?;
@@ -195,8 +212,9 @@ impl Recording {
             stdin,
             events,
             folder: folder.to_owned(),
+            ended: None,
         };
-        match recording.wait_for("started") {
+        match recording.wait_for("ready|started") {
             Ok(started) => {
                 log::info!("capture: recording into {}", folder.display());
                 Ok((recording, started))
@@ -213,11 +231,31 @@ impl Recording {
         &self.folder
     }
 
+    /// Whether the recording has ended on its own - its Stop pressed, or
+    /// its key - without waiting. Called often; costs nothing.
+    pub fn ended(&mut self) -> bool {
+        if self.ended.is_some() {
+            return true;
+        }
+        while let Ok(event) = self.events.try_recv() {
+            // Stopped (a take), cancelled (Back, before anything was
+            // recorded) or discarded (the take thrown away).
+            if matches!(
+                event.get("event").and_then(Value::as_str),
+                Some("stopped" | "cancelled" | "discarded")
+            ) {
+                self.ended = Some(event);
+                return true;
+            }
+        }
+        false
+    }
+
     fn wait_for(&mut self, wanted: &str) -> Result<Value, String> {
         loop {
             match self.events.recv_timeout(PATIENCE) {
                 Ok(event) => match event.get("event").and_then(Value::as_str) {
-                    Some(name) if name == wanted => return Ok(event),
+                    Some(name) if wanted.split('|').any(|one| one == name) => return Ok(event),
                     Some("error") => return Err(said(&event)),
                     _ => {}
                 },
@@ -243,11 +281,20 @@ impl Recording {
     /// Stops the recording and waits for the take to be whole: the movie
     /// finalised and `meta.json` written. Returns what the helper said of it.
     pub fn stop(mut self) -> Result<Value, String> {
+        if let Some(ended) = self.ended.take() {
+            self.stdin = None;
+            let _ = self.child.wait();
+            log::info!(
+                "capture: stopped from the recorder, {}",
+                self.folder.display()
+            );
+            return Ok(ended);
+        }
         if let Some(mut stdin) = self.stdin.take() {
             let _ = stdin.write_all(b"stop\n");
             let _ = stdin.flush();
         }
-        let stopped = self.wait_for("stopped");
+        let stopped = self.wait_for("stopped|cancelled|discarded");
         let _ = self.child.wait();
         if stopped.is_err() {
             self.kill();

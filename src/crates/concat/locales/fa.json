@@ -487,6 +487,7 @@
   "project.project": "پروژه",
   "record.camera": "Camera",
   "record.countdown": "Countdown",
+  "record.discarded": "The recording was discarded.",
   "record.display": "Display: {0}",
   "record.microphone": "Microphone",
   "record.noSources": "Nothing to record was found.",
