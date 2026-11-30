@@ -688,45 +688,49 @@ impl Studio {
     /// What a lane holds, in a word or two: a recording's own lanes by the
     /// name their clips share, any other by the kind its clips are.
     fn lane_label(&self, doc: &Doc, lane: LaneId, captions: bool) -> String {
+        use crate::i18n::t;
         if captions {
-            return crate::i18n::t("lane.captions");
+            return t("lane.captions");
         }
         let clips: Vec<_> = doc_view::on_lane(doc, lane).collect();
-        let Some((_, first)) = clips.first() else {
+        if clips.is_empty() {
             return String::new();
-        };
+        }
         let named = |name: &str| clips.iter().all(|(_, clip)| clip.name == name);
-        for (name, key) in [
-            ("Camera", "lane.camera"),
-            ("Pointer", "lane.pointer"),
-            ("Screen", "lane.screen"),
-            ("screen.mp4", "lane.screen"),
-            ("Click", "lane.clicks"),
-        ] {
-            if named(name) {
-                return crate::i18n::t(key);
-            }
+        if named("Camera") {
+            return t("lane.camera");
+        }
+        if named("Pointer") {
+            return t("lane.pointer");
+        }
+        if named("Screen") || named("screen.mp4") {
+            return t("lane.screen");
+        }
+        if named("Click") {
+            return t("lane.clicks");
         }
         let kinds: Vec<Kind> = clips.iter().map(|(_, clip)| self.kind(clip)).collect();
         let all = |kind: Kind| kinds.iter().all(|each| *each == kind);
-        let key = if all(Kind::Video) || all(Kind::Image) {
-            if all(Kind::Image) {
-                "lane.images"
-            } else {
-                "lane.video"
-            }
-        } else if all(Kind::Audio) || all(Kind::SoundLayer) {
-            "lane.audio"
+        if all(Kind::Image) {
+            t("lane.images")
+        } else if kinds
+            .iter()
+            .all(|each| matches!(each, Kind::Video | Kind::Image))
+        {
+            t("lane.video")
+        } else if kinds
+            .iter()
+            .all(|each| matches!(each, Kind::Audio | Kind::SoundLayer))
+        {
+            t("lane.audio")
         } else if all(Kind::Text) {
-            "lane.titles"
+            t("lane.titles")
         } else if all(Kind::Shape) {
-            "lane.shapes"
+            t("lane.shapes")
         } else if all(Kind::Layer) {
-            "lane.effects"
+            t("lane.effects")
         } else {
-            let _ = first;
-            "lane.mixed"
-        };
-        crate::i18n::t(key)
+            t("lane.mixed")
+        }
     }
 }
