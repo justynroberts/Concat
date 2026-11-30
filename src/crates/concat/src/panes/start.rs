@@ -227,6 +227,9 @@ fn style_values(style: &concat_api::style::TakeStyle) -> Vec<usize> {
         style.camera_shape,
         style.camera_corner,
         style.camera_size,
+        style.camera_zoom,
+        style.camera_frame_x,
+        style.camera_frame_y,
     ]
 }
 
@@ -249,6 +252,9 @@ fn style_of(values: &[usize]) -> concat_api::style::TakeStyle {
         camera_shape: at(12),
         camera_corner: at(13),
         camera_size: at(14),
+        camera_zoom: at(15),
+        camera_frame_x: at(16),
+        camera_frame_y: at(17),
     }
 }
 

@@ -75,6 +75,10 @@ export struct TrackData {
     /// the header (so columns do not shift) but is dimmed. Empty lanes,
     /// hidden lanes, and any lane with picture keep it enabled.
     shows-eye: bool,
+    /// What the lane holds, said in a word or two under its switches:
+    /// a recording's Camera, Pointer, Screen or Clicks by name, otherwise
+    /// Video, Audio, Titles, Shapes, Effects or Captions by kind.
+    label: string,
 }
 
 /// A media item's filmstrip and the window of it one clip shows.

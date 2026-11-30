@@ -230,6 +230,18 @@ component Header inherits Rectangle {
         background: Theme.line;
     }
 
+    // What the lane holds, under its switches, where there is room.
+    if root.track.label != "" && root.height >= 40px: Text {
+        x: 10px;
+        y: root.height - self.height - 6px;
+        width: root.width - 20px;
+        text: root.track.label;
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        font-weight: Theme.weight-title;
+        overflow: elide;
+    }
+
     row := TouchArea {
         HorizontalLayout {
             padding-left: 8px;

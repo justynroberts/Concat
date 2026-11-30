@@ -274,6 +274,7 @@ impl Studio {
                         !matches!(self.kind(clip), Kind::Audio | Kind::SoundLayer)
                     });
                     let shows_eye = !lane.visible || pictured || empty;
+                    let label = self.lane_label(doc, id, lane.captions.is_some());
                     let row = TrackData {
                         id: key.as_str().into(),
                         visible: lane.visible,
@@ -283,6 +284,7 @@ impl Studio {
                         height,
                         top,
                         shows_eye,
+                        label: label.as_str().into(),
                     };
                     top += height;
                     row
@@ -679,5 +681,52 @@ impl Studio {
         }
         sync(&models.visual_wheels, wheel_groups);
         sync(&models.visual_curves, curve_groups);
+    }
+}
+
+impl Studio {
+    /// What a lane holds, in a word or two: a recording's own lanes by the
+    /// name their clips share, any other by the kind its clips are.
+    fn lane_label(&self, doc: &Doc, lane: LaneId, captions: bool) -> String {
+        if captions {
+            return crate::i18n::t("lane.captions");
+        }
+        let clips: Vec<_> = doc_view::on_lane(doc, lane).collect();
+        let Some((_, first)) = clips.first() else {
+            return String::new();
+        };
+        let named = |name: &str| clips.iter().all(|(_, clip)| clip.name == name);
+        for (name, key) in [
+            ("Camera", "lane.camera"),
+            ("Pointer", "lane.pointer"),
+            ("Screen", "lane.screen"),
+            ("screen.mp4", "lane.screen"),
+            ("Click", "lane.clicks"),
+        ] {
+            if named(name) {
+                return crate::i18n::t(key);
+            }
+        }
+        let kinds: Vec<Kind> = clips.iter().map(|(_, clip)| self.kind(clip)).collect();
+        let all = |kind: Kind| kinds.iter().all(|each| *each == kind);
+        let key = if all(Kind::Video) || all(Kind::Image) {
+            if all(Kind::Image) {
+                "lane.images"
+            } else {
+                "lane.video"
+            }
+        } else if all(Kind::Audio) || all(Kind::SoundLayer) {
+            "lane.audio"
+        } else if all(Kind::Text) {
+            "lane.titles"
+        } else if all(Kind::Shape) {
+            "lane.shapes"
+        } else if all(Kind::Layer) {
+            "lane.effects"
+        } else {
+            let _ = first;
+            "lane.mixed"
+        };
+        crate::i18n::t(key)
     }
 }

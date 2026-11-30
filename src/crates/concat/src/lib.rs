@@ -978,6 +978,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_start_record(on_window!(|state| {
         state.handle(Msg::Start(StartMsg::Record));
     }));
+    editor.on_record_screen(on_window!(|state| {
+        state.handle(Msg::Start(StartMsg::Record));
+    }));
     app.on_start_record_choose(on_window!(|state, what: SharedString, index: i32| {
         state.handle(Msg::Start(StartMsg::RecordChoose(
             what.to_string(),

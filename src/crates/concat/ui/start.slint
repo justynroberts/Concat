@@ -2646,6 +2646,9 @@ export component StyleDialog inherits Modal {
             StyleRow { label: I18n.t("style.cameraShape"); options: ["Circle", "Rounded", "Square"]; current: root.v[12]; changed(i) => { root.choose(12, i); } }
             StyleRow { label: I18n.t("style.cameraCorner"); options: ["↙", "↘", "↖", "↗"]; current: root.v[13]; changed(i) => { root.choose(13, i); } }
             StyleRow { label: I18n.t("style.cameraSize"); options: ["S", "M", "L"]; current: root.v[14]; changed(i) => { root.choose(14, i); } }
+            StyleRow { label: I18n.t("style.cameraZoom"); options: ["1×", "1.3×", "1.6×"]; current: root.v[15]; changed(i) => { root.choose(15, i); } }
+            StyleRow { label: I18n.t("style.cameraFrameX"); options: ["Left", "Centre", "Right"]; current: root.v[16]; changed(i) => { root.choose(16, i); } }
+            StyleRow { label: I18n.t("style.cameraFrameY"); options: ["Up", "Centre", "Down"]; current: root.v[17]; changed(i) => { root.choose(17, i); } }
 
             StyleHeading { text: I18n.t("style.annotate"); }
             Text {

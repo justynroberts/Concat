@@ -66,6 +66,13 @@ pub struct TakeStyle {
     pub camera_corner: usize,
     /// Small, medium, large.
     pub camera_size: usize,
+    /// How far in the camera's picture is seen: 1x, 1.3x, 1.6x.
+    pub camera_zoom: usize,
+    /// Which part of the camera's picture the shape is centred on, across:
+    /// left, centre, right.
+    pub camera_frame_x: usize,
+    /// And down: up, centre, down.
+    pub camera_frame_y: usize,
 }
 
 impl Default for TakeStyle {
@@ -86,6 +93,9 @@ impl Default for TakeStyle {
             camera_shape: 0,
             camera_corner: 0,
             camera_size: 1,
+            camera_zoom: 0,
+            camera_frame_x: 1,
+            camera_frame_y: 1,
         }
     }
 }
@@ -468,7 +478,28 @@ pub fn restyle(editor: &mut dyn Editor, take: &Path, style: &TakeStyle) -> Resul
         }
     }
 
-    // The camera: its corner, its size and its shape, or hidden.
+    // No lane left empty: a new project's own lanes, and those the pointer
+    // and the rings were on before they were made again.
+    let model = editor.model();
+    if let Some(showing) = model.view.showing {
+        let held: std::collections::BTreeSet<String> = model
+            .items
+            .iter()
+            .map(|(_, item)| item.lane.to_string())
+            .collect();
+        let empty: Vec<String> = model
+            .lanes
+            .iter()
+            .filter(|(id, lane)| lane.sequence == showing && !held.contains(&id.to_string()))
+            .map(|(id, _)| id.to_string())
+            .collect();
+        for lane in empty {
+            editor.apply(json!({ "op": "removeTrack", "trackId": lane }))?;
+        }
+    }
+
+    // The camera: its corner, its size, its shape and what part of the
+    // camera's picture it shows, or hidden.
     if let Some(camera) = &found.camera {
         let (frame_w, frame_h) = (f64::from(found.frame.0), f64::from(found.frame.1));
         let picture = concat_host::media::probe(&take.join("camera.mov").to_string_lossy())
@@ -478,28 +509,45 @@ pub fn restyle(editor: &mut dyn Editor, take: &Path, style: &TakeStyle) -> Resul
                 (f64::from(video.width), f64::from(video.height))
             });
         let size = [0.22, 0.3, 0.4][style.camera_size.min(2)];
-        // The shape is a square of the picture's shorter side, as fitted to
-        // the frame and then scaled: that side in frame pixels.
+        let zoom = [1.0, 1.3, 1.6][style.camera_zoom.min(2)];
+        // The fitted picture, as shares of the frame.
         let fit = (frame_w / picture.0).min(frame_h / picture.1);
+        let (picture_w, picture_h) = (picture.0 * fit / frame_w, picture.1 * fit / frame_h);
+        // The shape is a square of the picture's shorter side over `zoom`:
+        // on screen, `size` of that side whatever the zoom.
         let side = picture.0.min(picture.1) * fit * size;
         let (share_w, share_h) = (side / frame_w, side / frame_h);
+        // What part of the picture: the shape's centre in the picture, as
+        // shares of its width and height from its middle, kept far enough
+        // in that the shape stays on the picture.
+        let reach_x = (0.5 - picture.0.min(picture.1) / zoom / picture.0 / 2.0).max(0.0);
+        let reach_y = (0.5 - picture.0.min(picture.1) / zoom / picture.1 / 2.0).max(0.0);
+        let frame_x = [-reach_x, 0.0, reach_x][style.camera_frame_x.min(2)];
+        let frame_y = [-reach_y, 0.0, reach_y][style.camera_frame_y.min(2)];
+        // Where the shape sits: in its corner, all of it inside the frame.
         let margin = 0.03;
         let right = style.camera_corner == 1 || style.camera_corner == 3;
         let top = style.camera_corner >= 2;
-        let x = (0.5 - margin - share_w / 2.0) * if right { 1.0 } else { -1.0 };
-        let y = (0.5 - margin * frame_w / frame_h - share_h / 2.0) * if top { -1.0 } else { 1.0 };
+        let at_x = (0.5 - margin - share_w / 2.0) * if right { 1.0 } else { -1.0 };
+        let at_y =
+            (0.5 - margin * frame_w / frame_h - share_h / 2.0) * if top { -1.0 } else { 1.0 };
+        // The clip moves so that the part of the picture chosen lands there.
+        let scale = size * zoom;
+        let offset_x = at_x - frame_x * picture_w * scale;
+        let offset_y = at_y - frame_y * picture_h * scale;
         let (shape, roundness) = match style.camera_shape {
             0 => ("circle", 0.0),
             1 => ("rectangle", 0.3),
             _ => ("rectangle", 0.0),
         };
         editor.apply(json!({ "op": "batch", "commands": [
-            { "op": "setClipTransform", "clipId": camera, "scale": size, "offsetX": x, "offsetY": y },
+            { "op": "setClipTransform", "clipId": camera, "scale": scale, "offsetX": offset_x, "offsetY": offset_y },
             { "op": "updateClip", "clipId": camera, "patch": {
                 "opacity": if style.camera == 1 { 1.0 } else { 0.0 },
                 "masks": [{
-                    "source": { "kind": "shape", "shape": shape, "width": 1.0, "height": 1.0, "roundness": roundness },
-                    "mode": "add", "x": 0.0, "y": 0.0, "rotation": 0.0, "scale": 1.0,
+                    "name": "Shape",
+                    "source": { "kind": "shape", "shape": shape, "width": 1.0 / zoom, "height": 1.0 / zoom, "roundness": roundness },
+                    "mode": "add", "x": frame_x, "y": frame_y, "rotation": 0.0, "scale": 1.0,
                     "feather": 0.0, "expand": 0.0, "opacity": 1.0, "invert": false,
                 }],
             } },
