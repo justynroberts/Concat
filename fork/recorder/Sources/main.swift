@@ -181,8 +181,20 @@ case "record":
             bar?.recording()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                 started = true
-                camera?.record()
-                Task { await session.start() }
+                // The camera's movie takes most of a second to start, so the
+                // screen waits for it rather than running ahead of it.
+                var screenStarted = false
+                func startScreen() {
+                    guard !screenStarted else { return }
+                    screenStarted = true
+                    Task { await session.start() }
+                }
+                if let camera {
+                    camera.record(began: startScreen)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { startScreen() }
+                } else {
+                    startScreen()
+                }
             }
         }
     }

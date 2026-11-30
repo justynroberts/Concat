@@ -108,8 +108,10 @@ final class CameraRecorder: NSObject, AVCaptureFileOutputRecordingDelegate {
         return true
     }
 
-    /// Starts writing `camera.mov`.
-    func record() {
+    /// Starts writing `camera.mov`; `began` runs once the movie has really
+    /// started, which is most of a second after it is asked for.
+    func record(began: @escaping () -> Void) {
+        self.began = began
         output.startRecording(to: URL(fileURLWithPath: dir + "/camera.mov"), recordingDelegate: self)
     }
 
@@ -121,6 +123,9 @@ final class CameraRecorder: NSObject, AVCaptureFileOutputRecordingDelegate {
             "video": hasVideo,
             "audio": hasAudio,
         ], to: dir + "/camera.json")
+        let began = self.began
+        self.began = nil
+        DispatchQueue.main.async { began?() }
     }
 
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
@@ -128,6 +133,8 @@ final class CameraRecorder: NSObject, AVCaptureFileOutputRecordingDelegate {
         finished?()
         finished = nil
     }
+
+    private var began: (() -> Void)?
 
     /// Ends the movie and waits until its file is whole.
     func stop() async {

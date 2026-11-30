@@ -320,15 +320,25 @@ pub fn append(editor: &mut dyn Editor, folder: &Path) -> Result<(), String> {
                 .unwrap_or(Value::Null)
         };
         let (said, meta) = (about("camera.json"), about("meta.json"));
-        let offset = match (said["startHost"].as_f64(), meta["firstFrameHost"].as_f64()) {
-            (Some(began), Some(first)) => (began - first).max(0.0),
+        // How far the camera's movie began after the screen's first frame:
+        // positive when it started late (it lies later on the timeline),
+        // negative when it ran ahead (its opening is cut off).
+        let gap = match (said["startHost"].as_f64(), meta["firstFrameHost"].as_f64()) {
+            (Some(began), Some(first)) => began - first,
             _ => 0.0,
         };
+        let (offset, lead) = (gap.max(0.0), (-gap).max(0.0));
         let pictured = said["video"].as_bool().unwrap_or(false);
         let media = editor.import(&camera)?;
         let first_camera = lane_of(&editor.model(), "Camera");
         let lane_given = first_camera.is_some();
         if let Some(clip) = place(editor, &media, at + offset, first_camera)? {
+            if lead > 0.01 {
+                editor.apply(json!({ "op": "trimClip", "clipId": clip, "edge": "start",
+                                     "delta": lead, "ripple": false }))?;
+                editor.apply(json!({ "op": "moveClips",
+                                     "moves": [{ "clipId": clip, "start": at + offset }] }))?;
+            }
             if pictured {
                 if !lane_given {
                     editor.apply(json!({ "op": "moveClipsToNewTrack",
