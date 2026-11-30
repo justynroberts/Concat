@@ -178,14 +178,19 @@ impl Studio {
                 let count = doc_view::lanes(self.committed()).len() as i32;
                 let starts: Vec<Tick> = before.iter().map(|(_, item)| item.start).collect();
                 let landed_at = shifted_starts(&starts, doc_view::dur(f64::from(shift)));
+                let moving_ids: Vec<ItemId> = before.iter().map(|(id, _)| *id).collect();
                 let moves: Vec<ClipMove> = before
                     .iter()
                     .zip(landed_at)
                     .map(|((id, item), start)| {
                         let row = (self.row_of_lane(item.lane) + rows).clamp(0, count - 1);
+                        // A clip goes only where its kind belongs: a
+                        // recording's camera on a camera lane, a title on a
+                        // general one. Elsewhere it keeps its own lane.
                         let lane = self
                             .row_track(row)
                             .filter(|lane| !self.lane_locked(*lane))
+                            .filter(|lane| self.lane_accepts(*lane, &item.name, &moving_ids))
                             .unwrap_or(item.lane);
                         ClipMove {
                             item: *id,

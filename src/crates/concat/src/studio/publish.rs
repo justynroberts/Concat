@@ -725,6 +725,9 @@ impl Studio {
         if named("Zoom") {
             return t("lane.zoom");
         }
+        if named("Background") {
+            return t("lane.background");
+        }
         let kinds: Vec<Kind> = clips.iter().map(|(_, clip)| self.kind(clip)).collect();
         let all = |kind: Kind| kinds.iter().all(|each| *each == kind);
         if all(Kind::Image) {

@@ -350,6 +350,7 @@
   "keyframesPane.previousKey": "上一個關鍵影格",
   "keyframesPane.selectClipEditKeyframes": "選取一個片段以編輯其關鍵影格",
   "lane.audio": "Audio",
+  "lane.background": "Background",
   "lane.camera": "Camera",
   "lane.captions": "Captions",
   "lane.clicks": "Clicks",

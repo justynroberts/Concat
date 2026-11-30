@@ -294,6 +294,32 @@ fn add_marked(
     Ok(made)
 }
 
+/// The specialist kinds: a recording's own clips and the background.
+const SPECIAL: [&str; 6] = ["Screen", "Camera", "Pointer", "Click", "Zoom", "Background"];
+
+fn is_special(name: &str) -> bool {
+    name == "screen.mp4"
+        || SPECIAL.iter().any(|kind| {
+            name == *kind
+                || name
+                    .strip_prefix(kind)
+                    .and_then(|rest| rest.strip_prefix(' '))
+                    .is_some_and(|number| number.parse::<u32>().is_ok())
+        })
+}
+
+/// Whether `clip` shares its lane with a specialist clip.
+fn on_special_lane(model: &Model, clip: &str) -> bool {
+    let Some((_, item)) = model.items.iter().find(|(id, _)| id.to_string() == clip) else {
+        return false;
+    };
+    let lane = item.lane;
+    model
+        .items
+        .iter()
+        .any(|(id, other)| id.to_string() != clip && other.lane == lane && is_special(&other.name))
+}
+
 /// The lane the clip called `name` is on.
 fn lane_of(model: &Model, name: &str) -> Option<String> {
     model
@@ -608,6 +634,12 @@ pub fn annotate(editor: &mut dyn Editor, kind: &str, at: f64) -> Result<Option<S
             ));
         }
     };
+    // On a general lane: never among a recording's own or the background.
+    if let Some(clip) = &made
+        && on_special_lane(&editor.model(), clip)
+    {
+        editor.apply(json!({ "op": "moveClipsToNewTrack", "moves": [{ "clipId": clip, "start": at }] }))?;
+    }
     if let Some(clip) = &made {
         editor.apply(
             json!({ "op": "updateClip", "clipId": clip, "patch": { "motion": {
@@ -616,6 +648,98 @@ pub fn annotate(editor: &mut dyn Editor, kind: &str, at: f64) -> Result<Option<S
         )?;
     }
     Ok(made)
+}
+
+/// The background as a clip under everything, as long as the timeline: a
+/// solid colour, or one of the pictures scaled to cover the frame. Blur and
+/// none have no clip.
+fn background_clip(editor: &mut dyn Editor, style: &TakeStyle, frame: (u32, u32)) -> Result<(), String> {
+    let length = end_of(&editor.model());
+    if length <= 0.0 || style.background < 2 {
+        return Ok(());
+    }
+    let lane = family_lane(&editor.model(), "Background");
+    let made = if style.background == 2 {
+        editor.apply(json!({ "op": "addShapeClip", "start": 0.0, "duration": length,
+            "name": "Background", "trackId": lane, "above": false,
+            "style": { "kind": "square", "width": 1.0, "height": 1.0, "fill": "#0b0d11", "stroke": "" } }))?
+    } else {
+        let Some((name, bytes)) = gradient(style.background) else {
+            return Ok(());
+        };
+        let media = kept(editor, &format!("background-{name}.png"), bytes)?;
+        let made = match &lane {
+            Some(lane) => editor.apply(json!({ "op": "addClip", "mediaId": media, "trackId": lane,
+                                               "start": 0.0, "ripple": false }))?,
+            None => editor.apply(json!({ "op": "addClipAtFirstFree", "mediaId": media, "start": 0.0 }))?,
+        };
+        if let Some(clip) = &made {
+            let have = editor
+                .model()
+                .items
+                .iter()
+                .find(|(id, _)| id.to_string() == *clip)
+                .map(|(_, item)| concat_doc::TickDur::from(item.len).display_seconds());
+            if let Some(have) = have
+                && (have - length).abs() > 0.01
+            {
+                editor.apply(json!({ "op": "trimClip", "clipId": clip, "edge": "end",
+                                     "delta": length - have, "ripple": false }))?;
+            }
+            // A picture is fitted inside the frame; covering it needs the
+            // ratio between the two ways of fitting.
+            let (width, height) = png_size(bytes).unwrap_or((1920, 1080));
+            let (fw, fh) = (f64::from(frame.0.max(1)), f64::from(frame.1.max(1)));
+            let (pw, ph) = (f64::from(width.max(1)), f64::from(height.max(1)));
+            let cover = (fw / pw).max(fh / ph) / (fw / pw).min(fh / ph);
+            editor.apply(json!({ "op": "setClipTransform", "clipId": clip, "scale": cover * 1.01 }))?;
+        }
+        made
+    };
+    if let Some(clip) = &made {
+        editor.apply(json!({ "op": "updateClip", "clipId": clip, "patch": { "name": "Background" } }))?;
+        if lane.is_none() {
+            editor.apply(json!({ "op": "moveClipsToNewTrack", "bottom": true,
+                                 "moves": [{ "clipId": clip, "start": 0.0 }] }))?;
+        }
+    }
+    Ok(())
+}
+
+/// Moves every clip of the kind `kind` onto that kind's first lane, where
+/// there is room for it; one that would overlap stays where it is.
+fn gather(editor: &mut dyn Editor, kind: &str) {
+    let model = editor.model();
+    let Some(lane) = family_lane(&model, kind) else {
+        return;
+    };
+    let strays: Vec<(String, f64)> = model
+        .items
+        .iter()
+        .filter(|(_, item)| item.lane.to_string() != lane)
+        .filter(|(_, item)| {
+            item.name == kind
+                || item
+                    .name
+                    .strip_prefix(kind)
+                    .and_then(|rest| rest.strip_prefix(' '))
+                    .is_some_and(|number| number.parse::<u32>().is_ok())
+        })
+        .map(|(id, item)| (id.to_string(), item.start.display_seconds()))
+        .collect();
+    for (clip, start) in strays {
+        let moved = editor.apply(json!({ "op": "moveClips",
+            "moves": [{ "clipId": clip, "start": start, "trackId": lane }] }));
+        if let Err(error) = moved {
+            let _ = (clip, error); // it stays where it is
+        }
+    }
+}
+
+/// A PNG's width and height, from its header.
+fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let word = |at: usize| Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    Some((word(16)?, word(20)?))
 }
 
 /// Lays every recording in the project out again in its style. The clips
@@ -629,21 +753,20 @@ pub fn restyle(editor: &mut dyn Editor, file: &mut TakeFile) -> Result<(), Strin
     let style = &style;
     let place_in = timeline(&editor.model());
 
-    // The background, behind everything.
+    // The background, behind everything: a blur of the footage is the
+    // timeline's own; a colour or a picture is a clip on a lane of its own
+    // at the bottom, made again below once the recordings are laid out.
     if let Some(timeline) = &place_in.id {
-        let background = match style.background {
-            0 => json!({ "kind": "none" }),
-            1 => json!({ "kind": "blur", "amount": 0.8 }),
-            2 => json!({ "kind": "color", "color": "#0b0d11" }),
-            index => match gradient(index) {
-                Some((name, bytes)) => {
-                    let media = kept(editor, &format!("background-{name}.png"), bytes)?;
-                    json!({ "kind": "image", "mediaId": media })
-                }
-                None => json!({ "kind": "none" }),
-            },
+        let background = if style.background == 1 {
+            json!({ "kind": "blur", "amount": 0.8 })
+        } else {
+            json!({ "kind": "none" })
         };
         editor.apply(json!({ "op": "setTimelineBackground", "timelineId": timeline, "background": background }))?;
+    }
+    let old = named(&editor.model(), "Background");
+    if !old.is_empty() {
+        editor.apply(json!({ "op": "removeClips", "clipIds": old, "ripple": false }))?;
     }
 
     // Every pointer and ring goes, to be made again.
@@ -661,6 +784,13 @@ pub fn restyle(editor: &mut dyn Editor, file: &mut TakeFile) -> Result<(), Strin
 
     for (index, entry) in file.takes.iter_mut().enumerate() {
         lay_out(editor, index, entry, style, place_in.frame)?;
+    }
+    background_clip(editor, style, place_in.frame)?;
+
+    // Each specialist kind on one lane: clips of a kind left on lanes of
+    // their own by an earlier build, or by hand, join the first.
+    for kind in ["Screen", "Camera", "Pointer", "Click", "Zoom"] {
+        gather(editor, kind);
     }
 
     // No lane left empty: a new project's own lanes, and those the pointer

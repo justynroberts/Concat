@@ -49,6 +49,35 @@ impl Editor for Window<'_> {
     }
 }
 
+/// The specialist lanes: what a recording's own clips are called, and the
+/// background under it. A lane holding one of these holds only that kind.
+const SPECIALIST: [&str; 6] = ["Screen", "Camera", "Pointer", "Click", "Zoom", "Background"];
+
+/// A specialist clip's kind and number: "Camera 2" is ("Camera", 2).
+pub(crate) fn recording_kind(name: &str) -> Option<(&'static str, u32)> {
+    if name == "screen.mp4" {
+        return Some(("Screen", 1));
+    }
+    SPECIALIST.iter().find_map(|kind| {
+        if name == *kind {
+            return Some((*kind, 1));
+        }
+        let number = name.strip_prefix(kind)?.strip_prefix(' ')?.parse::<u32>().ok()?;
+        Some((*kind, number))
+    })
+}
+
+/// What a lane is for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum LaneKind {
+    /// Nothing on it: anything may go there.
+    Empty,
+    /// Titles, footage, shapes, effects: anything that is not specialist.
+    General,
+    /// One kind of a recording's clips, or the background.
+    Special(&'static str),
+}
+
 impl Studio {
     /// The take this project was made from, and its style: `None` for a
     /// project that is not a recording.
@@ -110,21 +139,8 @@ impl Studio {
     /// of the same recording that lie over the same stretch of its screen,
     /// so a pasted copy is a recording of its own. `None` for any other clip.
     pub fn recording_group(&self, id: &str) -> Option<Vec<String>> {
-        const KINDS: [&str; 5] = ["Screen", "Camera", "Pointer", "Click", "Zoom"];
         let model = self.committed();
-        // A recording's clip's kind and number: "Camera 2" is ("Camera", 2).
-        let family = |name: &str| -> Option<(&'static str, u32)> {
-            if name == "screen.mp4" {
-                return Some(("Screen", 1));
-            }
-            KINDS.iter().find_map(|kind| {
-                if name == *kind {
-                    return Some((*kind, 1));
-                }
-                let number = name.strip_prefix(kind)?.strip_prefix(' ')?.parse::<u32>().ok()?;
-                Some((*kind, number))
-            })
-        };
+        let family = |name: &str| recording_kind(name).filter(|(kind, _)| *kind != "Background");
         let (_, pressed) = model.items.iter().find(|(each, _)| each.to_string() == id)?;
         let (_, number) = family(&pressed.name)?;
         let span = |item: &Item| (doc_view::start_s(item), doc_view::start_s(item) + doc_view::len_s(item));
@@ -157,5 +173,33 @@ impl Studio {
             .map(|(each, _)| each.to_string())
             .collect();
         (group.len() > 1).then_some(group)
+    }
+
+    /// What `lane` is for, by what is on it, leaving out the clips in
+    /// `ignoring` (those being moved).
+    pub(crate) fn lane_kind(&self, lane: LaneId, ignoring: &[ItemId]) -> LaneKind {
+        let mut kind = LaneKind::Empty;
+        for (id, item) in doc_view::on_lane(self.committed(), lane) {
+            if ignoring.contains(&id) {
+                continue;
+            }
+            match recording_kind(&item.name) {
+                Some((special, _)) => return LaneKind::Special(special),
+                None => kind = LaneKind::General,
+            }
+        }
+        kind
+    }
+
+    /// Whether a clip called `name` may go on `lane`: specialist clips on
+    /// their own kind's lane or an empty one, everything else on a general
+    /// lane or an empty one.
+    pub(crate) fn lane_accepts(&self, lane: LaneId, name: &str, ignoring: &[ItemId]) -> bool {
+        let wanted = recording_kind(name).map(|(kind, _)| kind);
+        match self.lane_kind(lane, ignoring) {
+            LaneKind::Empty => true,
+            LaneKind::General => wanted.is_none(),
+            LaneKind::Special(kind) => wanted == Some(kind),
+        }
     }
 }

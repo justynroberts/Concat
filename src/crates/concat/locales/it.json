@@ -350,6 +350,7 @@
   "keyframesPane.previousKey": "Fotogramma chiave precedente",
   "keyframesPane.selectClipEditKeyframes": "Seleziona una clip per modificarne i fotogrammi chiave",
   "lane.audio": "Audio",
+  "lane.background": "Background",
   "lane.camera": "Camera",
   "lane.captions": "Captions",
   "lane.clicks": "Clicks",

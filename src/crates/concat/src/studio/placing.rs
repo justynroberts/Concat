@@ -126,6 +126,16 @@ impl Studio {
         {
             return None;
         }
+        // Nothing from the library lands on a specialist lane - a
+        // recording's or the background's - but a transition, which rides
+        // the cut it is dropped on.
+        if !plan.media.starts_with("transition:")
+            && self.row_track(plan.row).is_some_and(|lane| {
+                matches!(self.lane_kind(lane, &[]), super::take_style::LaneKind::Special(_))
+            })
+        {
+            return None;
+        }
         plan.start = self
             .snapped(seconds.max(0.0), 8.0 * self.lanes.seconds_per_pixel, "")
             .max(0.0);

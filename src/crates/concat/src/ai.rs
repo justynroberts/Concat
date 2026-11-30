@@ -193,7 +193,10 @@ fn brief(project: &str, ask: &str) -> String {
          (effects_list shows what exists), speed changes for emphasis, zooms or keyframed moves \
          on what matters, and a closing card. Two or three strong moves beat ten timid ones.\n\
          3. Respect what is there: keep the person's footage and the recording's own lanes \
-         (Screen, Camera, Pointer, Click, Zoom); add rather than destroy unless asked.\n\
+         (Screen, Camera, Pointer, Click, Zoom, Background); add rather than destroy unless \
+         asked. Those are specialist lanes: never put anything else on them. Titles, shapes, \
+         effects and other footage go on general lanes - an existing one with room, or a new \
+         lane (clips_move_to_new_lane).\n\
          4. Check your work: render preview frames at the moments you changed and fix anything \
          that looks wrong (text off screen, unreadable colours, overlaps).\n\
          5. Save the project (project_save). Then say in three or four plain sentences what you \

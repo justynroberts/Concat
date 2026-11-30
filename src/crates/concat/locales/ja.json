@@ -350,6 +350,7 @@
   "keyframesPane.previousKey": "前のキー",
   "keyframesPane.selectClipEditKeyframes": "クリップを選択するとキーフレームを編集できます",
   "lane.audio": "Audio",
+  "lane.background": "Background",
   "lane.camera": "Camera",
   "lane.captions": "Captions",
   "lane.clicks": "Clicks",

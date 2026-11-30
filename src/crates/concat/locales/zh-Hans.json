@@ -350,6 +350,7 @@
   "keyframesPane.previousKey": "上一个关键帧",
   "keyframesPane.selectClipEditKeyframes": "选择一个片段以编辑其关键帧",
   "lane.audio": "Audio",
+  "lane.background": "Background",
   "lane.camera": "Camera",
   "lane.captions": "Captions",
   "lane.clicks": "Clicks",
