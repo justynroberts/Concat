@@ -104,8 +104,32 @@ final class CameraRecorder: NSObject, AVCaptureFileOutputRecordingDelegate {
         }
         session.addOutput(output)
         session.commitConfiguration()
+        watch()
         session.startRunning()
         return true
+    }
+
+    /// A camera that errors or is taken by another app stops sending
+    /// frames, and the bubble froze on the last one with nothing said.
+    /// Start it again after an error; say so when it is interrupted, and
+    /// pick up again when the interruption ends.
+    private func watch() {
+        let centre = NotificationCenter.default
+        centre.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: .main) { [weak self] note in
+            guard let self else { return }
+            let error = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
+            emit(["event": "note", "message": "the camera stopped (\(error?.localizedDescription ?? "unknown")); restarting it"])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                if !self.session.isRunning { self.session.startRunning() }
+            }
+        }
+        centre.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { _ in
+            emit(["event": "note", "message": "the camera is in use by another app"])
+        }
+        centre.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            if !self.session.isRunning { self.session.startRunning() }
+        }
     }
 
     /// Starts writing `camera.mov`; `began` runs once the movie has really

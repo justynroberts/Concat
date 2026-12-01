@@ -216,7 +216,9 @@ impl Studio {
         self.lanes
             .lane_view
             .get(track_id)
-            .is_some_and(|view| view.collapsed)
+            // A lane nobody has touched has no view yet; it is folded, as
+            // a new view is.
+            .is_none_or(|view| view.collapsed)
     }
 
     pub(super) fn lane_size(&self, track_id: &str) -> TrackSize {

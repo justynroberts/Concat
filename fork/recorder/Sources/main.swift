@@ -105,6 +105,14 @@ case "record":
 
     let session = CaptureSession(options: options)
 
+    // A recorder is an accessory with no window in front, which is what
+    // App Nap throttles: the camera bubble stuttered and froze while the
+    // movie went on. Held for the life of the recording.
+    let activity = ProcessInfo.processInfo.beginActivity(
+        options: [.userInitiated, .latencyCritical, .idleSystemSleepDisabled],
+        reason: "Recording the screen and the camera")
+    _ = activity
+
     // A camera, a microphone, or both, into a movie of their own beside the
     // screen's. Ended first, so its file is whole before the take is.
     var camera: CameraRecorder?

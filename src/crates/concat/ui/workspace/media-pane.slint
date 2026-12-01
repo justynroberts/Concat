@@ -1926,7 +1926,7 @@ export component MediaPane inherits Rectangle {
     /// The Effects page shows the sound's shelves rather than the
     /// picture's: whichever heading's row was picked last.
     property <bool> audio-shelf;
-    property <bool> audio-open: true;
+    property <bool> audio-open: false;
     /// The shelf the Effects page is reading from, in `Library`'s numbers.
     property <int> effects-shelf: root.audio-shelf ? 2 : 1;
 
@@ -2086,25 +2086,12 @@ export component MediaPane inherits Rectangle {
                             current: root.tab == 3;
                             clicked => { root.tab = 3; }
                         }
+                        // Effects, filters and adjustments: one tab.
                         LibraryTab {
                             glyph: Glyph.sparkle;
                             label: I18n.t("common.effects");
-                            current: root.tab == 4;
+                            current: root.tab == 4 || root.tab == 5 || root.tab == 7;
                             clicked => { root.tab = 4; }
-                        }
-                        LibraryTab {
-                            glyph: Glyph.filter;
-                            label: I18n.t("mediaPane.filters");
-                            current: root.tab == 5;
-                            clicked => { root.tab = 5; }
-                        }
-                        // Beside Filters: the page
-                        // number is the last one handed out, not the place.
-                        LibraryTab {
-                            glyph: Glyph.sun;
-                            label: I18n.t("mediaPane.adjustments");
-                            current: root.tab == 7;
-                            clicked => { root.tab = 7; }
                         }
                         LibraryTab {
                             glyph: Glyph.slot;
@@ -2400,9 +2387,11 @@ export component MediaPane inherits Rectangle {
                         }
                     }
 
-                    // The picture's shelves and the sound's, from the
-                    // catalogue's own groups, on one page called Effects.
-                    if root.tab == 4: VerticalLayout {
+                    // FinCut: every way to change the picture or the sound
+                    // on one page - effects, filters (looks) and
+                    // adjustments - rather than three tabs that each held
+                    // part of it. The pages behind them are as they were.
+                    if root.tab == 4 || root.tab == 5 || root.tab == 7: VerticalLayout {
                         spacing: 1px;
                         CategoryHeading {
                             height: 26px;
@@ -2412,24 +2401,77 @@ export component MediaPane inherits Rectangle {
                         }
                         if root.effects-open: VerticalLayout {
                             spacing: 1px;
-                            // Every shelf at once, first and the default.
                             CategoryRow {
                                 height: 24px;
                                 label: I18n.t("common.all");
-                                current: !root.audio-shelf && Library.view(1).group == -1;
-                                clicked => { 
+                                current: root.tab == 4 && !root.audio-shelf && Library.view(1).group == -1;
+                                clicked => {
+                                    root.tab = 4;
                                     root.audio-shelf = false;
                                     Library.group-changed(1, -1);
-                                 }
+                                }
                             }
                             for label[index] in root.effect-groups: CategoryRow {
                                 height: 24px;
                                 label: label;
-                                current: !root.audio-shelf && Library.view(1).group == index;
+                                current: root.tab == 4 && !root.audio-shelf && Library.view(1).group == index;
                                 clicked => {
+                                    root.tab = 4;
                                     root.audio-shelf = false;
                                     Library.group-changed(1, index);
                                 }
+                            }
+                        }
+                        CategoryHeading {
+                            height: 26px;
+                            title: I18n.t("mediaPane.filters");
+                            open: root.filters-open;
+                            toggled => { root.filters-open = !root.filters-open; }
+                        }
+                        if root.filters-open: VerticalLayout {
+                            spacing: 1px;
+                            CategoryRow {
+                                height: 24px;
+                                label: I18n.t("common.all");
+                                current: root.tab == 5 && Library.view(0).group == -1;
+                                clicked => {
+                                    root.tab = 5;
+                                    Library.group-changed(0, -1);
+                                }
+                            }
+                            for label[index] in root.filter-groups: CategoryRow {
+                                height: 24px;
+                                label: label;
+                                current: root.tab == 5 && Library.view(0).group == index;
+                                clicked => {
+                                    root.tab = 5;
+                                    Library.group-changed(0, index);
+                                }
+                            }
+                        }
+                        CategoryHeading {
+                            height: 26px;
+                            title: I18n.t("mediaPane.adjustments");
+                            open: root.adjustments-open;
+                            toggled => { root.adjustments-open = !root.adjustments-open; }
+                        }
+                        if root.adjustments-open: CategoryRow {
+                            height: 24px;
+                            label: I18n.t("mediaPane.adjustmentLayer");
+                            current: root.tab == 7 && root.adjustments-category == 0;
+                            clicked => {
+                                root.tab = 7;
+                                root.adjustments-category = 0;
+                            }
+                        }
+                        if root.adjustments-open: CategoryRow {
+                            height: 24px;
+                            label: I18n.t("mediaPane.luts");
+                            count: root.catalogue-luts.length;
+                            current: root.tab == 7 && root.adjustments-category == 1;
+                            clicked => {
+                                root.tab = 7;
+                                root.adjustments-category = 1;
                             }
                         }
                         CategoryHeading {
@@ -2440,79 +2482,26 @@ export component MediaPane inherits Rectangle {
                         }
                         if root.audio-open: VerticalLayout {
                             spacing: 1px;
-                            // Every shelf at once, first and the default.
                             CategoryRow {
                                 height: 24px;
                                 label: I18n.t("common.all");
-                                current: root.audio-shelf && Library.view(2).group == -1;
-                                clicked => { 
+                                current: root.tab == 4 && root.audio-shelf && Library.view(2).group == -1;
+                                clicked => {
+                                    root.tab = 4;
                                     root.audio-shelf = true;
                                     Library.group-changed(2, -1);
-                                 }
+                                }
                             }
                             for label[index] in root.audio-groups: CategoryRow {
                                 height: 24px;
                                 label: label;
-                                current: root.audio-shelf && Library.view(2).group == index;
+                                current: root.tab == 4 && root.audio-shelf && Library.view(2).group == index;
                                 clicked => {
+                                    root.tab = 4;
                                     root.audio-shelf = true;
                                     Library.group-changed(2, index);
                                 }
                             }
-                        }
-                    }
-
-                    // Filters are colour looks, the way every video editor's
-                    // users understand the word. What a voice or a room does
-                    // to the sound is on the Effects page.
-                    if root.tab == 5: VerticalLayout {
-                        spacing: 1px;
-                        CategoryHeading {
-                            height: 26px;
-                            title: I18n.t("mediaPane.filters");
-                            open: root.filters-open;
-                            toggled => { root.filters-open = !root.filters-open; }
-                        }
-                        if root.filters-open: VerticalLayout {
-                            spacing: 1px;
-                            // Every shelf at once, first and the default.
-                            CategoryRow {
-                                height: 24px;
-                                label: I18n.t("common.all");
-                                current: Library.view(0).group == -1;
-                                clicked => { Library.group-changed(0, -1); }
-                            }
-                            for label[index] in root.filter-groups: CategoryRow {
-                                height: 24px;
-                                label: label;
-                                current: Library.view(0).group == index;
-                                clicked => { Library.group-changed(0, index); }
-                            }
-                        }
-                    }
-
-                    // Adjustments: the layer that grades everything beneath
-                    // it, and the user's own tables beside it.
-                    if root.tab == 7: VerticalLayout {
-                        spacing: 1px;
-                        CategoryHeading {
-                            height: 26px;
-                            title: I18n.t("mediaPane.adjustments");
-                            open: root.adjustments-open;
-                            toggled => { root.adjustments-open = !root.adjustments-open; }
-                        }
-                        if root.adjustments-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.t("mediaPane.adjustmentLayer");
-                            current: root.adjustments-category == 0;
-                            clicked => { root.adjustments-category = 0; }
-                        }
-                        if root.adjustments-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.t("mediaPane.luts");
-                            count: root.catalogue-luts.length;
-                            current: root.adjustments-category == 1;
-                            clicked => { root.adjustments-category = 1; }
                         }
                     }
 

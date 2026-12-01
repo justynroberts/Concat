@@ -1600,6 +1600,20 @@ fn paint(
     } else {
         0.0
     };
+    // On a sized axis the box stays its size, but the words keep the
+    // plate's air inside it: they ran flush to the plate's edge, and a
+    // descender or a wrapped line's end sat on it or past it. Never more
+    // than a quarter of the box, so a small box still has room for words.
+    let inset_x = if plate.is_some() && max_w > 0.0 {
+        ((style.background_padding_x.max(0.0) as f32) * frame_h).min(max_w / 4.0)
+    } else {
+        0.0
+    };
+    let inset_y = if plate.is_some() && max_h > 0.0 {
+        ((style.background_padding_y.max(0.0) as f32) * frame_h).min(max_h / 4.0)
+    } else {
+        0.0
+    };
     // Where a line may run to. A sized box wraps at its own width. Without
     // one the words would be set on one line however long, and the canvas
     // is the frame: whatever ran past its edge was never drawn, so a long
@@ -1607,7 +1621,7 @@ fn paint(
     // whole width for a centred block, half of it for one anchored at the
     // centre and growing one way - less the plate's air on either side.
     let wrap_w = if max_w > 0.0 {
-        max_w
+        (max_w - 2.0 * inset_x).max(em)
     } else {
         let room = match style.align {
             Align::Center => width as f32,
@@ -1668,12 +1682,12 @@ fn paint(
     // and by the words where it does not; never smaller than the words,
     // so a word no line can hold is still whole.
     let box_w = if max_w > 0.0 {
-        max_w.max(words_w)
+        max_w.max(words_w + 2.0 * inset_x)
     } else {
         words_w
     };
     let box_h = if max_h > 0.0 {
-        max_h.max(words_h)
+        max_h.max(words_h + 2.0 * inset_y)
     } else {
         words_h
     };
@@ -1699,9 +1713,9 @@ fn paint(
     let top = (frame_h - outer_h) / 2.0 + pad_y + (box_h - words_h) / 2.0;
     let block_dx = (outer_left + outer_w / 2.0 - anchor_x).round() as i32;
     let indent_of = |line: &Line| match style.align {
-        Align::Left => 0.0,
+        Align::Left => inset_x,
         Align::Center => (box_w - line.width) / 2.0,
-        Align::Right => box_w - line.width,
+        Align::Right => box_w - line.width - inset_x,
     };
     let baseline_of = |row: usize| top + first_ascent + drops[row];
 

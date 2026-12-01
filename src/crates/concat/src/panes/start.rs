@@ -267,6 +267,33 @@ fn names(words: impl Iterator<Item = String>) -> slint::ModelRc<slint::SharedStr
     slint::ModelRc::from(std::rc::Rc::new(slint::VecModel::from(words)))
 }
 
+/// [`names`], but the same model for as long as the words are the same.
+/// The record sheet is published again every time its thumbnails refresh;
+/// a new list under a dropdown closed it, or undid the pick, before the
+/// pick could land - the microphone could not be chosen.
+fn stable_names(
+    slot: &'static str,
+    words: impl Iterator<Item = String>,
+) -> slint::ModelRc<slint::SharedString> {
+    thread_local! {
+        static KEPT: std::cell::RefCell<
+            std::collections::HashMap<&'static str, (Vec<String>, slint::ModelRc<slint::SharedString>)>,
+        > = std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+    let words: Vec<String> = words.collect();
+    KEPT.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        if let Some((was, model)) = kept.get(slot)
+            && *was == words
+        {
+            return model.clone();
+        }
+        let model = names(words.iter().cloned());
+        kept.insert(slot, (words, model.clone()));
+        model
+    })
+}
+
 /// The sheet on the launch screen.
 pub struct StartPane {
     /// The sheet is up. Down again once the project it describes opens,
@@ -1125,12 +1152,14 @@ impl StartPane {
                     .collect::<Vec<_>>(),
             ))),
             record_source: self.record.source as i32,
-            record_cameras: names(
+            record_cameras: stable_names(
+                "cameras",
                 std::iter::once(t("record.none"))
                     .chain(self.record.cameras.iter().map(|(_, name)| name.clone())),
             ),
             record_camera: self.record.camera as i32,
-            record_mics: names(
+            record_mics: stable_names(
+                "mics",
                 std::iter::once(t("record.none"))
                     .chain(self.record.microphones.iter().map(|(_, name)| name.clone())),
             ),
