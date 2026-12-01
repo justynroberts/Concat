@@ -295,13 +295,13 @@ pub(crate) const AUDIO_BPS: f32 = 192_000.0;
 /// 64:27 every screen sold as 21:9 is, so it lands on the 2560 x 1080 the
 /// monitor's picker calls 21:9 rather than a 2520 of its own.
 pub const ASPECTS: [(&str, u32, u32); 7] = [
-    ("16:9", 16, 9),
-    ("9:16", 9, 16),
-    ("1:1", 1, 1),
-    ("4:5", 4, 5),
-    ("3:4", 3, 4),
+    ("YouTube 16:9", 16, 9),
+    ("TikTok · Reels 9:16", 9, 16),
+    ("Instagram 1:1", 1, 1),
+    ("Facebook 4:5", 4, 5),
+    ("Pinterest 3:4", 3, 4),
     ("4:3", 4, 3),
-    ("21:9", 64, 27),
+    ("Cinema 21:9", 64, 27),
 ];
 
 /// The sizes, as the *short* edge in pixels.

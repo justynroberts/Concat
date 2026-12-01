@@ -2859,7 +2859,7 @@ export component NewProjectDialog inherits Modal {
                     // when the sheet is too narrow for the seven on one
                     // line: they ran on under the frame drawn at the
                     // row's end (#688).
-                    per-row: root.narrow || self.width < 540px ? 4 : 0;
+                    per-row: root.narrow || self.width < 820px ? 4 : 0;
                     changed(index) => { root.aspect-changed(index); }
                 }
 

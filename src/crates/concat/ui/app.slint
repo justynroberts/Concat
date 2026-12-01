@@ -1228,10 +1228,11 @@ export component App inherits Window {
         height: root.height;
     }
 
-    // FinCut's splash: the mark and its name for a moment while the window
-    // comes up, then gone. Not drawn at all once it has faded.
+    // FinCut's splash: the mark and its name while the window comes up,
+    // then gone. A click lets it go early. Not drawn at all once faded.
     property <bool> splash-up: true;
     property <bool> splash-gone: false;
+    property <bool> splash-in: false;
     if !root.splash-gone: Rectangle {
         x: 0;
         y: 0;
@@ -1239,42 +1240,86 @@ export component App inherits Window {
         height: root.height;
         background: Theme.page;
         opacity: root.splash-up ? 1.0 : 0.0;
-        animate opacity { duration: 450ms; easing: ease-in; }
-        TouchArea { }
+        animate opacity { duration: 600ms; easing: ease-in-out; }
+        init => { root.splash-in = true; }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.splash-up = false; }
+        }
         VerticalLayout {
             alignment: center;
             spacing: 14px;
             HorizontalLayout {
                 alignment: center;
-                Image {
-                    source: @image-url("../../../../fork/icon-256.png");
-                    width: 112px;
-                    height: 112px;
+                Rectangle {
+                    width: 128px;
+                    height: 128px;
+                    Image {
+                        source: @image-url("../../../../fork/icon-256.png");
+                        width: root.splash-in ? 128px : 104px;
+                        height: self.width;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        opacity: root.splash-in ? 1.0 : 0.0;
+                        animate width { duration: 900ms; easing: ease-out; }
+                        animate opacity { duration: 700ms; easing: ease-out; }
+                    }
                 }
             }
             Text {
                 text: "FinCut";
                 horizontal-alignment: center;
                 color: Theme.fg;
-                font-size: 30px;
+                font-size: 32px;
                 font-weight: 700;
+                opacity: root.splash-in ? 1.0 : 0.0;
+                animate opacity { duration: 700ms; delay: 250ms; easing: ease-out; }
             }
             Text {
                 text: "A remix of Concat";
                 horizontal-alignment: center;
                 color: Theme.fg-muted;
                 font-size: 14px;
+                opacity: root.splash-in ? 1.0 : 0.0;
+                animate opacity { duration: 700ms; delay: 500ms; easing: ease-out; }
+            }
+            // A thin bar that fills while the splash is up.
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 10px;
+                Rectangle {
+                    width: 140px;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: Theme.line;
+                    clip: true;
+                    Rectangle {
+                        x: 0;
+                        width: root.splash-in ? parent.width : 0px;
+                        height: parent.height;
+                        background: Theme.accent;
+                        animate width { duration: 2600ms; easing: ease-in-out; }
+                    }
+                }
+            }
+            Text {
+                text: root.app-version;
+                horizontal-alignment: center;
+                color: Theme.fg-dim;
+                font-size: 11px;
+                opacity: root.splash-in ? 1.0 : 0.0;
+                animate opacity { duration: 700ms; delay: 700ms; }
             }
         }
     }
     Timer {
-        interval: 1100ms;
+        interval: 2800ms;
         running: root.splash-up;
         triggered => { root.splash-up = false; }
     }
     Timer {
-        interval: 1600ms;
-        running: !root.splash-gone;
+        interval: 650ms;
+        running: !root.splash-up && !root.splash-gone;
         triggered => { root.splash-gone = true; }
     }
 
