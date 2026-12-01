@@ -741,6 +741,42 @@ pub fn pick_files(title: &str, filter: Option<(&str, &[&str])>) -> Option<Vec<Pa
     dialog.pick_files()
 }
 
+/// Asks before something that cannot be taken back from inside the app:
+/// true when the person picks `action`.
+pub fn confirm(title: &str, note: &str, action: &str) -> bool {
+    let picked = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title(title)
+        .set_description(note)
+        .set_buttons(rfd::MessageButtons::OkCancelCustom(
+            action.to_owned(),
+            crate::i18n::t("common.cancel"),
+        ))
+        .show();
+    matches!(picked, rfd::MessageDialogResult::Ok)
+        || matches!(&picked, rfd::MessageDialogResult::Custom(label) if label == action)
+}
+
+/// Moves a file or folder to the Trash, where it can still be put back.
+pub fn trash(path: &str) -> Result<(), String> {
+    let from = std::path::Path::new(path);
+    let home = std::env::var_os("HOME").ok_or("no home folder")?;
+    let bin = if MACOS {
+        std::path::Path::new(&home).join(".Trash")
+    } else {
+        std::path::Path::new(&home).join(".local/share/Trash/files")
+    };
+    std::fs::create_dir_all(&bin).map_err(|error| error.to_string())?;
+    let name = from.file_name().ok_or("nothing to move")?.to_string_lossy().into_owned();
+    let mut to = bin.join(&name);
+    let mut n = 2;
+    while to.exists() {
+        to = bin.join(format!("{name} {n}"));
+        n += 1;
+    }
+    std::fs::rename(from, &to).map_err(|error| error.to_string())
+}
+
 /// Shows a written file in the platform's file manager.
 pub fn reveal(path: &str) -> Result<(), String> {
     opener::reveal(path).map_err(|error| error.to_string())

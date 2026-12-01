@@ -924,6 +924,7 @@ component PosterCard inherits Pressable {
     callback opened();
     callback forgotten();
     callback revealed();
+    callback trashed();
 
     property <length> inset: 8px;
     // The buttons sit inside the card's own touch area, so `lit` holds
@@ -1023,6 +1024,12 @@ component PosterCard inherits Pressable {
                 clicked => { root.revealed(); }
             }
 
+            if !root.project.missing: PosterAction {
+                glyph: Glyph.trash;
+                label: I18n.t("start.deleteProject");
+                clicked => { root.trashed(); }
+            }
+
             PosterAction {
                 glyph: Glyph.close;
                 label: I18n.t("start.removeFromList");
@@ -1082,6 +1089,7 @@ component ProjectsGrid inherits Rectangle {
     callback opened(path: string);
     callback forgotten(path: string);
     callback revealed(path: string);
+    callback trashed(path: string);
 
     property <length> gap: 12px;
     property <length> min-card: 220px;
@@ -1112,6 +1120,7 @@ component ProjectsGrid inherits Rectangle {
         opened => { root.opened(project.path); }
         forgotten => { root.forgotten(project.path); }
         revealed => { root.revealed(project.path); }
+        trashed => { root.trashed(project.path); }
     }
 }
 
@@ -1822,6 +1831,7 @@ component WideHome inherits Rectangle {
     callback open-recent(path: string);
     callback forget-recent(path: string);
     callback reveal-recent(path: string);
+    callback delete-recent(path: string);
     callback search-edited(query: string);
     callback sort-changed(sort: int);
     callback link(name: string);
@@ -1913,13 +1923,6 @@ component WideHome inherits Rectangle {
 
             Rectangle { vertical-stretch: 1; }
 
-            if side.news: NewsCard {
-                height: side.news-h;
-                small: true;
-                title: I18n.t("start.onTheWeb");
-                note: I18n.t("start.onTheWebNote");
-                clicked => { root.link("website"); }
-            }
 
             VerticalLayout {
                 padding-top: 4px;
@@ -2060,6 +2063,7 @@ component WideHome inherits Rectangle {
                     opened(path) => { root.open-recent(path); }
                     forgotten(path) => { root.forget-recent(path); }
                     revealed(path) => { root.reveal-recent(path); }
+                    trashed(path) => { root.delete-recent(path); }
                 }
             }
         }
@@ -2229,15 +2233,6 @@ component NarrowHome inherits Rectangle {
 
             Rectangle { height: 32px; }
 
-            NewsCard {
-                height: 150px;
-                compact: true;
-                title: I18n.t("start.onTheWeb");
-                note: I18n.t("start.onTheWebNote");
-                clicked => { root.link("website"); }
-            }
-
-            Rectangle { height: 12px; }
 
             // The page's links, as the sidebar's foot has them on a desk:
             // one line each, on one surface.
@@ -2292,6 +2287,7 @@ export component StartScreen inherits Rectangle {
     callback open-recent(path: string);
     callback forget-recent(path: string);
     callback reveal-recent(path: string);
+    callback delete-recent(path: string);
     callback open-settings();
     callback search-edited(query: string);
     callback sort-changed(sort: int);
@@ -2323,6 +2319,7 @@ export component StartScreen inherits Rectangle {
         open-recent(path) => { root.open-recent(path); }
         forget-recent(path) => { root.forget-recent(path); }
         reveal-recent(path) => { root.reveal-recent(path); }
+        delete-recent(path) => { root.delete-recent(path); }
         search-edited(query) => { root.search-edited(query); }
         sort-changed(sort) => { root.sort-changed(sort); }
         link(name) => { root.link(name); }

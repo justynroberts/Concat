@@ -78,6 +78,8 @@ pub enum StartMsg {
     ForgetRecent(String),
     /// Show a project's folder in the file manager.
     RevealRecent(String),
+    /// Move a project's folder to the Trash, once the person says so.
+    DeleteRecent(String),
     /// What the projects' search field holds now.
     SearchEdited(String),
     /// How the projects are ordered: [`SORT_RECENT`] or [`SORT_NAME`].
@@ -134,7 +136,8 @@ pub const REPOSITORY: &str = "https://github.com/justynroberts/Concat";
 /// "shortcuts" is not here: it opens Settings, not a page.
 pub fn link(name: &str) -> Option<String> {
     Some(match name {
-        "guides" => format!("{SITE}/guides/"),
+        // FinCut's own guide: the fork's README.
+        "guides" => format!("{REPOSITORY}#readme"),
         // The fork's own issues: a problem with FinCut is not Concat's to hear.
         "report" => format!("{REPOSITORY}/issues/new"),
         "github" => REPOSITORY.to_owned(),
@@ -556,6 +559,27 @@ impl StartPane {
             StartMsg::ForgetRecent(path) => {
                 if let Err(error) = projects::forget(&studio.host.dirs.config, &path) {
                     studio.notify(&error, true);
+                }
+                studio.recents = projects::recents(&studio.host.dirs.config);
+            }
+            StartMsg::DeleteRecent(path) => {
+                let name = Path::new(&path)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.clone());
+                if !platform::confirm(
+                    &tf("start.deleteConfirm", &[&name]),
+                    &t("start.deleteConfirmNote"),
+                    &t("start.moveToTrash"),
+                ) {
+                    return;
+                }
+                match platform::trash(&path) {
+                    Ok(()) => {
+                        let _ = projects::forget(&studio.host.dirs.config, &path);
+                        studio.notify(&tf("start.deleted", &[&name]), false);
+                    }
+                    Err(error) => studio.notify(&error, true),
                 }
                 studio.recents = projects::recents(&studio.host.dirs.config);
             }
