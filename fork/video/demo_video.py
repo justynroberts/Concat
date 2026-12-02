@@ -5,6 +5,9 @@
 
     fork/video/demo_video.py [-o fork/readme/fincut-demo.mp4] [--keep frames/]
 
+The app being demoed is The Grid (thegrid.apps.fintonlabs.com), recorded
+by record_web_take.mjs as a FinCut take and edited by take_import.py: the
+zooms, the pointer and the click rings in assets/app-demo are FinCut's own.
 The photographs are from Unsplash (assets/stock, credited in
 assets/stock/CREDITS.md). The music is synthesised here with ffmpeg, so the
 film carries no licence but its own.
@@ -63,9 +66,7 @@ def main():
     icon = os.path.join(work, "fincut-icon.png")
     subprocess.run(["rsvg-convert", "-w", "640", "-h", "640", os.path.join(ROOT, "fork", "icon.svg"), "-o", icon], check=True)
     shot = os.path.join(ROOT, "fork", "readme", "editor.png")
-    fractal = os.path.join(work, "fractal.mp4")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
-                    "mandelbrot=s=1920x1080:rate=30,trim=duration=10,format=yuv420p", "-c:v", "libx264", fractal], check=True)
+    app = {k: os.path.join(fincut.HERE, "assets", "app-demo", f"thegrid-{k}.mp4") for k in ("clicks", "playing")}
 
     def photo(n):
         return os.path.join(STOCK, f"unsplash-{n}.jpg")
@@ -93,27 +94,48 @@ def main():
         f.text("Built for people who do demos", t0 + 0.5, d - 0.5, y=0.19, size=0.036, color=INK, bg=LIME, weight=700, font=FONT)
     scene("This is FinCut. The video editor for people who do demos.", hook)
 
+    def label(t0, d, words):
+        f.text(words, t0 + 0.3, d - 0.3, x=-0.47, y=-0.44, size=0.024, color=INK, bg=LIME, weight=700, font=FONT, align="left", motion="fade")
+
     def record(t0, d):
-        f.image(photo(1), t0, d, zoom=(1.08, 1.0))
-        dim(t0, d, "c8")
-        f.text("Record the demo", t0 + 0.2, d - 0.2, y=-0.16, size=0.06, weight=800, font=FONT, motion="pop")
-        f.text("Every click becomes a zoom shot.\nThe pointer is smoothed. Your camera sits in the corner.",
-               t0 + 0.6, d - 0.6, y=0.02, size=0.032, color="#e8ecf4", weight=600, font=FONT)
+        f.image(app["clicks"], t0, d)
+        label(t0, d, "Recorded in FinCut · zooms added for you")
     scene("Record your screen, and every click becomes a zoom shot, already edited.", record)
+
+    def pointer(t0, d):
+        f.image(app["playing"], t0, d)
+        label(t0, d, "Smoothed pointer · click rings · all editable")
+    scene("The pointer is smoothed and every click is marked, as ordinary clips you can change.", pointer)
 
     def edit(t0, d):
         f.image(photo(48), t0, d)
         dim(t0, d, "d8")
         f.image(shot, t0, d, own=True, y=0.03, scale=0.78, zoom=(0.78, 0.84))
         f.text("Then polish it", t0 + 0.2, d - 0.2, y=-0.43, size=0.04, weight=800, font=FONT, motion="rise")
-    scene("Then cut, title and polish it on a real timeline.", edit)
+    scene("Then cut, title and polish it on a real timeline, with keyframes, speed ramps and blend modes.", edit)
 
-    def looks(t0, d):
-        f.image(fractal, t0, d / 2)
-        f.image(photo(3), t0 + d / 2, d / 2, zoom=(1.0, 1.06))
-        f.text("100+ effects, filters and transitions", t0 + 0.2, d - 0.2, y=-0.3, size=0.044, weight=800, font=FONT,
-               bg=INK + "d0", motion="rise", highlight=("100+", LIME))
-    scene("Over a hundred effects and transitions, for when the demo has to shine.", looks)
+    def chips(t0, d, words, rows=2):
+        per = (len(words) + rows - 1) // rows
+        for i, w in enumerate(words):
+            r, c = divmod(i, per)
+            gap = min(0.3, 0.92 / per)
+            x = -per * gap / 2 + 0.02 + c * gap
+            f.text(w, t0 + 0.4 + i * 0.25, d - 0.4 - i * 0.25, x=x, y=0.02 + r * 0.13, size=0.032, color="#ffffff",
+                   bg=INK + "e0", weight=700, font=FONT, align="left", motion="pop")
+
+    def toolkit(t0, d):
+        f.image(photo(42), t0, d, zoom=(1.0, 1.06))
+        dim(t0, d, "c0")
+        f.text("Everything a demo needs", t0 + 0.1, d - 0.1, y=-0.2, size=0.055, weight=800, font=FONT, motion="pop")
+        chips(t0, d, ["Captions from speech", "Background removal", "Green screen", "Stabilise", "Voice-over", "100+ effects"])
+    scene("Captions from your own voice, background removal, green screen, stabilising, voice-overs, and over a hundred effects and transitions.", toolkit)
+
+    def platforms(t0, d):
+        f.image(photo(3), t0, d, zoom=(1.0, 1.06))
+        dim(t0, d, "c0")
+        f.text("Framed for where it goes", t0 + 0.1, d - 0.1, y=-0.2, size=0.055, weight=800, font=FONT, motion="pop")
+        chips(t0, d, ["YouTube 16:9", "TikTok · Reels 9:16", "Instagram 1:1", "Facebook 4:5"], rows=1)
+    scene("And every project starts framed for where it is going: YouTube, TikTok, Instagram or Facebook.", platforms)
 
     def agent(t0, d):
         f.image(photo(5), t0, d, zoom=(1.0, 1.06))
@@ -132,7 +154,7 @@ def main():
         f.text("github.com/justynroberts/FinCut", t0 + 0.8, d - 0.8, y=0.27, size=0.03, color=INK, weight=800, font=MONO, bg=LIME, motion="pop", out=None)
     scene("FinCut. Free, open source, and built for demos.", end, hold=1.2)  # held while the music fades
 
-    for (start, _), kind in zip(marks[1:], ["push", "zoom-transition", "whip-pan", "light-leak-transition", "zoom-blur-transition"]):
+    for (start, _), kind in zip(marks[1:], ["push", "zoom-transition", "whip-pan", "push", "light-leak-transition", "whip-pan", "zoom-blur-transition"]):
         f.transition(start, kind, 0.5)
     f.effect(0, t, "vignette")
     f.sound(music(os.path.join(work, "music-bed.wav"), t), 0, loud=-26, name="music bed")

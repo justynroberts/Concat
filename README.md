@@ -14,9 +14,9 @@
 </p>
 
 <p align="center">
-  <a href="fork/readme/fincut-demo.mp4"><img src="fork/readme/demo-poster.jpg" alt="Watch the 30-second FinCut demo" width="100%" /></a>
+  <a href="fork/readme/fincut-demo.mp4"><img src="fork/readme/demo-poster.jpg" alt="Watch the one-minute FinCut demo" width="100%" /></a>
   <br />
-  <sub>▶ <a href="fork/readme/fincut-demo.mp4">Watch the 30-second demo</a> (with sound). It was made in FinCut by <a href="fork/video/demo_video.py">a script</a>.</sub>
+  <sub>▶ <a href="fork/readme/fincut-demo.mp4">Watch the one-minute demo</a> (with sound), a real app recorded and edited in FinCut. It was made in FinCut by <a href="fork/video/demo_video.py">a script</a>.</sub>
 </p>
 
 ![The FinCut editor](fork/readme/editor.png)
