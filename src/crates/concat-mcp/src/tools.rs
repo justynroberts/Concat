@@ -190,9 +190,9 @@ pub fn catalogue() -> Vec<Tool> {
     use Reply::{Raw, Summary};
     vec![
         Tool {
-            name: "concat_version",
-            title: "Concat version",
-            description: "What this Concat speaks: the API version, the build, its capabilities, and how this MCP server reaches it (`mcp.mode`: \"window\" when it goes through the open Concat window's server, \"headless\" when it runs the editor engine itself). Call it first if unsure what is available.",
+            name: "fincut_version",
+            title: "FinCut version",
+            description: "What this FinCut speaks: the API version, the build, its capabilities, and how this MCP server reaches it (`mcp.mode`: \"window\" when it goes through the open FinCut window's server, \"headless\" when it runs the editor engine itself). Call it first if unsure what is available.",
             read_only: true,
             destructive: false,
             idempotent: true,
@@ -216,7 +216,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "project_open",
             "Open a project",
-            "Opens a project folder so it can be read and edited. Opening one already open returns it as it stands, unsaved edits included. Refused when the Concat window has that project open. Returns the project summary.",
+            "Opens a project folder so it can be read and edited. Opening one already open returns it as it stands, unsaved edits included. Refused when the FinCut window has that project open. Returns the project summary.",
             "project.open",
             Summary,
         )
@@ -1244,7 +1244,7 @@ mod tests {
     /// One call each tool may take, as an agent would write it.
     fn samples() -> Vec<(&'static str, Value)> {
         vec![
-            ("concat_version", json!({})),
+            ("fincut_version", json!({})),
             ("job_status", json!({ "job": "j1" })),
             ("capture_sources", json!({})),
             (

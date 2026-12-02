@@ -139,7 +139,7 @@ fn an_agent_edits_previews_and_exports_a_project_headless() {
     );
     let welcome = &welcome["result"];
     assert_eq!(welcome["protocolVersion"], "2025-06-18");
-    assert_eq!(welcome["serverInfo"]["name"], "concat");
+    assert_eq!(welcome["serverInfo"]["name"], "fincut");
     assert!(welcome["capabilities"]["tools"].is_object());
     assert!(
         welcome["instructions"]
@@ -164,7 +164,7 @@ fn an_agent_edits_previews_and_exports_a_project_headless() {
         assert_eq!(tool["inputSchema"]["type"], "object");
     }
 
-    let version = agent.tool("concat_version", json!({}));
+    let version = agent.tool("fincut_version", json!({}));
     assert_eq!(version["structuredContent"]["mcp"]["mode"], "headless");
 
     let created = agent.tool(
@@ -357,7 +357,7 @@ fn a_modern_client_discovers_and_is_told_which_versions_are_spoken() {
     );
     assert_eq!(
         result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
-        "concat"
+        "fincut"
     );
 
     let (_, listed) = agent.ask("tools/list", json!({ "_meta": meta("2026-07-28") }));
@@ -417,7 +417,7 @@ fn through_a_running_server_the_agent_shares_its_api() {
             ("CONCAT_API_TOKEN", server.token()),
         ],
     );
-    let version = agent.tool("concat_version", json!({}));
+    let version = agent.tool("fincut_version", json!({}));
     assert_eq!(version["structuredContent"]["mcp"]["mode"], "window");
     assert_eq!(version["structuredContent"]["mcp"]["address"], address);
     agent.tool(

@@ -150,7 +150,7 @@ def main():
             t, d = at[key]
             f.frame(t + d - 1.0, os.path.join(args.keep, f"template-{key}.png"))
     # Saving over a template of the same name is refused; this one replaces it.
-    config = mcp.call("concat_version", {}).get("dirs", {}).get("config")
+    config = mcp.call("fincut_version", {}).get("dirs", {}).get("config")
     if config:
         shutil.rmtree(os.path.join(config, "templates", L.NAME), ignore_errors=True)
     saved = mcp.call("template_save", {"path": f.P, "name": L.NAME})
