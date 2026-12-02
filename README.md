@@ -69,6 +69,6 @@ This repository holds FinCut's source, one commit per release. Each release tag 
 
 Licence: [AGPL-3.0-or-later](LICENSE).
 
-Stock photographs in the demo are from Unsplash ([credits](fork/video/assets/stock/CREDITS.md)).
+The app being demoed in the video is [The Grid](https://thegrid.apps.fintonlabs.com). Stock photographs are from Unsplash ([credits](fork/video/assets/stock/CREDITS.md)).
 
 <sub>Made by FintonLabs.</sub>
