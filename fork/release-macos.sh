@@ -19,7 +19,10 @@ set -euo pipefail
 
 NAME=FinCut
 BUNDLE_ID=com.fintonlabs.fincut
-REPO=justynroberts/Concat
+REPO=justynroberts/FinCut
+# The fork's development history, and where releases before 0.2.13.6 live:
+# builds from then look for updates here, so each release goes here too.
+OLD_REPO=justynroberts/Concat
 PROFILE=notarytool
 export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-12.0}
 
@@ -227,9 +230,16 @@ branch=$(git rev-parse --abbrev-ref HEAD)
 git push fork "$branch"
 git tag "$tag"
 git push fork "$tag"
+# $REPO holds the source as snapshots, one commit per release, each the
+# exact tree this build came from; the working history stays in $OLD_REPO.
+git remote get-url fincut >/dev/null 2>&1 || git remote add fincut "https://github.com/$REPO.git"
+prev=$(git ls-remote fincut refs/heads/main | cut -f1)
+if [ -n "$prev" ]; then git fetch --quiet fincut main; fi
+snap=$(git commit-tree "HEAD^{tree}" ${prev:+-p "$prev"} -m "$NAME $version")
+git push fincut "$snap:refs/heads/main" "$snap:refs/tags/$tag"
 notes="$out/notes.md"
 cat > "$notes" <<NOTES
-$NAME is a remix of [Concat](https://github.com/jub0t/Concat) $engine, the open-source video editor: a fork, built from the \`$branch\` branch of this repository. It is not an official Concat build; please report problems with it here, not upstream.
+$NAME is a remix of [Concat](https://github.com/jub0t/Concat) $engine, the open-source video editor: a fork. It is not an official Concat build; please report problems with it here, not upstream.
 
 **What differs from Concat $engine**
 
@@ -249,3 +259,7 @@ To use it from an AI agent: \`claude mcp add fincut -- /Applications/$NAME.app/C
 Licence: AGPL-3.0-or-later. Source for this build is this repository at tag \`$tag\`.
 NOTES
 gh release create "$tag" "$dmg" "$dmg.sha256" "$manifest" --repo "$REPO" --title "$NAME $version" --notes-file "$notes"
+# Builds before 0.2.13.6 update from $OLD_REPO; this release there moves them here.
+old_notes="$out/old-notes.md"
+printf '%s has moved to https://github.com/%s. This release is the same build; once installed, it updates from there.\n' "$NAME" "$REPO" > "$old_notes"
+gh release create "$tag" "$dmg" "$dmg.sha256" "$manifest" --repo "$OLD_REPO" --title "$NAME $version" --notes-file "$old_notes"

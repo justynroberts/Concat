@@ -39,7 +39,7 @@ use crate::models;
 /// the fork is never offered a release of Concat's to put in its place.
 /// A release of the fork is the engine's version and a number of its own
 /// after it, `0.2.13.4`, tagged `fincut-0.2.13.4`; see [`Version`].
-pub const REPO: &str = "justynroberts/Concat";
+pub const REPO: &str = "justynroberts/FinCut";
 
 /// The first release with a Version page: the earliest one a person can
 /// come back from, so the earliest one offered.
@@ -51,7 +51,7 @@ pub const FIRST_SWITCHABLE: Version = Version::release(0, 2, 13, 4);
 /// GitHub's list of the repository's releases, newest first. A hundred
 /// covers years of releases at this pace.
 const RELEASES_URL: &str =
-    "https://api.github.com/repos/justynroberts/Concat/releases?per_page=100";
+    "https://api.github.com/repos/justynroberts/FinCut/releases?per_page=100";
 
 /// A release's number: `0.2.5`, or with the fork's own count after the
 /// engine's version, `0.2.13.4`. Concat's tags carry a `v` in front; the
@@ -968,7 +968,7 @@ mod tests {
         }
         assert_eq!(
             manifest_url("v0.2.6"),
-            "https://github.com/justynroberts/Concat/releases/download/v0.2.6/manifest.json"
+            "https://github.com/justynroberts/FinCut/releases/download/v0.2.6/manifest.json"
         );
     }
 
