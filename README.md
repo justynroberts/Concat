@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">FinCut</h1>
-<p align="center">A video editor for your Mac. Cut, layer, title, record your screen, or hand the edit to Claude.</p>
+<p align="center"><b>The video editor for people who do demos.</b><br />Record your screen, and every click becomes a zoom shot. Then cut, title and polish it on a real timeline, or hand the edit to Claude.</p>
 
 <p align="center">
   <a href="https://github.com/justynroberts/FinCut/releases/latest/download/FinCut-0.2.13.6-macos-arm64.dmg"><b>Download FinCut 0.2.13.6</b></a>
@@ -16,12 +16,14 @@
 <p align="center">
   <a href="fork/readme/fincut-demo.mp4"><img src="fork/readme/demo-poster.jpg" alt="Watch the 30-second FinCut demo" width="100%" /></a>
   <br />
-  <sub>▶ <a href="fork/readme/fincut-demo.mp4">Watch the 30-second demo</a>. It was made in FinCut by <a href="fork/video/demo_video.py">a script</a>.</sub>
+  <sub>▶ <a href="fork/readme/fincut-demo.mp4">Watch the 30-second demo</a> (with sound). It was made in FinCut by <a href="fork/video/demo_video.py">a script</a>.</sub>
 </p>
 
 ![The FinCut editor](fork/readme/editor.png)
 
 ## What it does
+
+FinCut is for product demos, walkthroughs, tutorials and launch videos: you record, it edits, and you polish.
 
 - **A real timeline.** Video, audio, titles, shapes and stickers on lanes, with keyframes, speed ramps, blend modes and stabilisation. Your footage stays on your Mac.
 - **Effects in one place.** Over a hundred video effects, filters, adjustment layers, LUTs, transitions and audio effects, all on the GPU, in a single Effects tab.
@@ -66,5 +68,7 @@ FinCut is a fork of [Concat](https://github.com/jub0t/Concat), the open-source v
 This repository holds FinCut's source, one commit per release. Each release tag is the exact source of the build attached to it.
 
 Licence: [AGPL-3.0-or-later](LICENSE).
+
+Stock photographs in the demo are from Unsplash ([credits](fork/video/assets/stock/CREDITS.md)).
 
 <sub>Made by FintonLabs.</sub>
